@@ -59,6 +59,16 @@ if [[ ${#STEPS[@]} -eq 0 && -f Makefile ]]; then
   [[ $MODE != quick ]] && has_make_target test  && add test  "make test"
   [[ $MODE == full  ]] && has_make_target build && add build "make build"
 fi
+# Monorepo subprojects (frontend + backend)
+if [[ ${#STEPS[@]} -eq 0 ]]; then
+  if [[ -f frontend/package.json ]]; then
+    grep -qE "\"check\"[[:space:]]*:" frontend/package.json 2>/dev/null && add frontend-check "npm --prefix frontend run check"
+    [[ $MODE == full ]] && grep -qE "\"build\"[[:space:]]*:" frontend/package.json 2>/dev/null && add frontend-build "npm --prefix frontend run build"
+  fi
+  if [[ -f backend/pom.xml && -x backend/mvnw ]]; then
+    [[ $MODE != quick ]] && add backend-test "(cd backend && ./mvnw test ${MVN_ARGS:-})"
+  fi
+fi
 
 if [[ ${#STEPS[@]} -eq 0 ]]; then
   echo "⚠ verify: no lint/tests/build detected. Set VERIFY_CMD or add scripts (lint, test, build)." >&2
