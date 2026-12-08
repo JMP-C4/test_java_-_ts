@@ -22,6 +22,14 @@ import Icon from '../components/Icon.astro';
           <option value="COMPLETADA">Completadas</option>
           <option value="ANULADA">Anuladas</option>
         </select>
+        <select class="select" id="filtroMetodo" aria-label="Filtrar por método de pago">
+          <option value="">Todos los métodos</option>
+          <option value="EFECTIVO">Efectivo</option>
+          <option value="TARJETA">Tarjeta</option>
+          <option value="TRANSFERENCIA">Transferencia</option>
+        </select>
+        <input class="input" id="fechaDesde" type="date" aria-label="Desde fecha" title="Desde fecha" />
+        <input class="input" id="fechaHasta" type="date" aria-label="Hasta fecha" title="Hasta fecha" />
         <select class="select" id="limite" aria-label="Cantidad de ventas">
           <option value="25">25</option>
           <option value="50" selected>50</option>
@@ -29,9 +37,14 @@ import Icon from '../components/Icon.astro';
           <option value="200">200</option>
         </select>
       </div>
-      <a class="btn btn-primary" href="/pos">
-        <Icon name="pos" size={15} /> Nueva venta
-      </a>
+      <div class="row-actions">
+        <button class="btn" id="exportarCsv" type="button">
+          Exportar CSV
+        </button>
+        <a class="btn btn-primary" href="/pos">
+          <Icon name="pos" size={15} /> Nueva venta
+        </a>
+      </div>
     </div>
 
     <section class="card">
@@ -112,8 +125,9 @@ import Icon from '../components/Icon.astro';
   </div>
 
   <script>
-    import type { EstadoVenta, Venta, VentaResumen } from '../lib/types';
+    import type { EstadoVenta, MetodoPago, Venta, VentaResumen } from '../lib/types';
     import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { descargarCsv } from '../lib/csv';
     import { escapeHtml } from '../lib/dom';
     import { fechaHora, metodoPagoLabel, money, num } from '../lib/format';
     import { abrirModal, cerrarModal, inicializarModales } from '../lib/modal';
@@ -130,7 +144,11 @@ import Icon from '../components/Icon.astro';
     const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
     const buscar = document.getElementById('buscar') as HTMLInputElement;
     const filtroEstado = document.getElementById('filtroEstado') as HTMLSelectElement;
+    const filtroMetodo = document.getElementById('filtroMetodo') as HTMLSelectElement;
+    const fechaDesde = document.getElementById('fechaDesde') as HTMLInputElement;
+    const fechaHasta = document.getElementById('fechaHasta') as HTMLInputElement;
     const limite = document.getElementById('limite') as HTMLSelectElement;
+    const exportarCsvBtn = document.getElementById('exportarCsv') as HTMLButtonElement;
     const ventaSub = document.getElementById('ventaSub') as HTMLElement;
     const ventaDetalle = document.getElementById('ventaDetalle') as HTMLDivElement;
     const anularBtn = document.getElementById('anularVenta') as HTMLButtonElement;
@@ -138,17 +156,29 @@ import Icon from '../components/Icon.astro';
     const motivoAnulacion = document.getElementById('motivoAnulacion') as HTMLTextAreaElement;
     const confirmarBtn = document.getElementById('confirmarAnulacion') as HTMLButtonElement;
 
-    function renderTabla(): void {
+    function ventasFiltradas(): VentaResumen[] {
       const termino = buscar.value.trim().toLowerCase();
       const estado = filtroEstado.value as EstadoVenta | '';
-      const filtradas = ventas.filter((venta) => {
+      const metodo = filtroMetodo.value as MetodoPago | '';
+      const desde = fechaDesde.value ? new Date(`${fechaDesde.value}T00:00:00`).getTime() : null;
+      const hasta = fechaHasta.value ? new Date(`${fechaHasta.value}T23:59:59.999`).getTime() : null;
+
+      return ventas.filter((venta) => {
         const coincideTexto =
           termino === '' ||
           venta.numero.toLowerCase().includes(termino) ||
           venta.cajero.toLowerCase().includes(termino);
         const coincideEstado = estado === '' || venta.estado === estado;
-        return coincideTexto && coincideEstado;
+        const coincideMetodo = metodo === '' || venta.metodoPago === metodo;
+        const fechaMs = new Date(venta.fecha).getTime();
+        const coincideDesde = desde === null || fechaMs >= desde;
+        const coincideHasta = hasta === null || fechaMs <= hasta;
+        return coincideTexto && coincideEstado && coincideMetodo && coincideDesde && coincideHasta;
       });
+    }
+
+    function renderTabla(): void {
+      const filtradas = ventasFiltradas();
 
       if (filtradas.length === 0) {
         tabla.innerHTML = `
@@ -281,7 +311,32 @@ import Icon from '../components/Icon.astro';
 
     buscar.addEventListener('input', renderTabla);
     filtroEstado.addEventListener('change', renderTabla);
+    filtroMetodo.addEventListener('change', renderTabla);
+    fechaDesde.addEventListener('change', renderTabla);
+    fechaHasta.addEventListener('change', renderTabla);
     limite.addEventListener('change', () => void cargar());
+    exportarCsvBtn.addEventListener('click', () => {
+      const filtradas = ventasFiltradas();
+      if (filtradas.length === 0) {
+        toast('No hay ventas para exportar con los filtros actuales', 'error');
+        return;
+      }
+      const hoy = new Date().toISOString().slice(0, 10);
+      descargarCsv(
+        `ventas-${hoy}.csv`,
+        ['Número', 'Fecha', 'Cajero', 'Método', 'Ítems', 'Total', 'Estado'],
+        filtradas.map((v) => [
+          v.numero,
+          fechaHora(v.fecha),
+          v.cajero,
+          metodoPagoLabel[v.metodoPago] ?? v.metodoPago,
+          v.cantidadItems,
+          v.total,
+          v.estado,
+        ]),
+      );
+      toast(`${filtradas.length} venta(s) exportadas a CSV`, 'ok');
+    });
 
     document.getElementById('imprimirTicket')?.addEventListener('click', () => window.print());
 
