@@ -43,9 +43,17 @@ import Icon from '../components/Icon.astro';
             Ticket
             <span class="cart-count" id="cartCount">0</span>
           </div>
-          <button class="btn btn-ghost btn-sm" id="limpiarCarrito" type="button">
-            <Icon name="trash" size={13} /> Limpiar
-          </button>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" id="verEspera" type="button" hidden>
+              En espera (<span id="esperaCount">0</span>)
+            </button>
+            <button class="btn btn-ghost btn-sm" id="pausarCarrito" type="button" disabled title="Guardar venta en espera">
+              Pausar
+            </button>
+            <button class="btn btn-ghost btn-sm" id="limpiarCarrito" type="button">
+              <Icon name="trash" size={13} /> Limpiar
+            </button>
+          </div>
         </div>
 
         <div class="cart-list" id="cartList"></div>
@@ -110,6 +118,21 @@ import Icon from '../components/Icon.astro';
     </div>
   </div>
 
+  <div class="modal" id="esperaModal" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Ventas en espera</h2>
+          <p class="modal-sub">Retoma o descarta un carrito pausado.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div class="modal-body" id="esperaBody"></div>
+    </div>
+  </div>
+
   <div class="modal" id="ticketModal" aria-hidden="true">
     <div class="modal-card modal-lg">
       <div class="modal-head">
@@ -146,7 +169,16 @@ import Icon from '../components/Icon.astro';
       cantidad: number;
     }
 
+    interface VentaEnEspera {
+      id: string;
+      etiqueta: string;
+      creadoEn: string;
+      descuento: number;
+      items: { id: number; cantidad: number }[];
+    }
+
     const CARRITO_KEY = 'mostrador_carrito';
+    const ESPERA_KEY = 'mostrador_carritos_espera';
 
     let productos: Producto[] = [];
     let categorias: Categoria[] = [];
@@ -167,6 +199,10 @@ import Icon from '../components/Icon.astro';
     const recibidoInput = document.getElementById('recibido') as HTMLInputElement;
     const cambioEl = document.getElementById('cambio') as HTMLElement;
     const cobrarBtn = document.getElementById('cobrar') as HTMLButtonElement;
+    const pausarBtn = document.getElementById('pausarCarrito') as HTMLButtonElement;
+    const verEsperaBtn = document.getElementById('verEspera') as HTMLButtonElement;
+    const esperaCountEl = document.getElementById('esperaCount') as HTMLSpanElement;
+    const esperaBody = document.getElementById('esperaBody') as HTMLDivElement;
     const cashBox = document.getElementById('cashBox') as HTMLDivElement;
     const ticketBody = document.getElementById('ticketBody') as HTMLDivElement;
     const ticketSub = document.getElementById('ticketSub') as HTMLParagraphElement;
@@ -336,8 +372,125 @@ import Icon from '../components/Icon.astro';
       const bloqueado =
         carrito.length === 0 || (metodo === 'EFECTIVO' && recibido > 0 && recibido < total);
       cobrarBtn.disabled = bloqueado;
+      pausarBtn.disabled = carrito.length === 0;
 
       guardarCarrito();
+    }
+
+    function leerEspera(): VentaEnEspera[] {
+      try {
+        const raw = JSON.parse(localStorage.getItem(ESPERA_KEY) ?? '[]');
+        return Array.isArray(raw) ? (raw as VentaEnEspera[]) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function guardarEspera(lista: VentaEnEspera[]): void {
+      localStorage.setItem(ESPERA_KEY, JSON.stringify(lista));
+      actualizarBotonEspera();
+    }
+
+    function actualizarBotonEspera(): void {
+      const lista = leerEspera();
+      esperaCountEl.textContent = String(lista.length);
+      verEsperaBtn.hidden = lista.length === 0;
+    }
+
+    function pausarVentaActual(): void {
+      if (carrito.length === 0) return;
+      const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+      const entrada = prompt('Nombre o nota para identificar esta venta (opcional):', `Cliente ${hora}`);
+      if (entrada === null) return;
+
+      const etiqueta = entrada.trim() || `Cliente ${hora}`;
+      const lista = leerEspera();
+      lista.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        etiqueta,
+        creadoEn: hora,
+        descuento: descuentoActual(subtotalCarrito()),
+        items: carrito.map((item) => ({ id: item.producto.id, cantidad: item.cantidad })),
+      });
+      guardarEspera(lista);
+
+      carrito = [];
+      descuentoInput.value = '0';
+      recibidoInput.value = '';
+      renderCarrito();
+      renderProductos();
+      toast(`Venta "${etiqueta}" puesta en espera`, 'ok');
+    }
+
+    function renderListaEspera(): void {
+      const lista = leerEspera();
+      if (lista.length === 0) {
+        esperaBody.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-title">Sin ventas en espera</div>
+            <div class="empty-text">Usa "Pausar" en el ticket para guardar un carrito.</div>
+          </div>`;
+        return;
+      }
+
+      esperaBody.innerHTML = lista
+        .map((venta) => {
+          const unidades = venta.items.reduce((acc, item) => acc + item.cantidad, 0);
+          const totalEstimado = venta.items.reduce((acc, item) => {
+            const producto = productos.find((p) => p.id === item.id);
+            return acc + (producto ? Number(producto.precioVenta) * item.cantidad : 0);
+          }, 0);
+          return `
+            <div class="cart-item" style="padding: 10px 0;">
+              <div class="cart-item-main">
+                <div class="cart-item-name">${escapeHtml(venta.etiqueta)}</div>
+                <div class="cart-item-price">${unidades} uds · ${escapeHtml(venta.creadoEn)} · ${escapeHtml(money(Math.max(totalEstimado - venta.descuento, 0)))}</div>
+              </div>
+              <div class="row-actions">
+                <button class="btn btn-primary btn-sm" type="button" data-retomar="${escapeHtml(venta.id)}">Retomar</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-descartar="${escapeHtml(venta.id)}">Quitar</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
+
+    function retomarVenta(id: string): void {
+      const lista = leerEspera();
+      const seleccionada = lista.find((v) => v.id === id);
+      if (!seleccionada) return;
+
+      if (carrito.length > 0 && !confirm('El ticket actual tiene productos. ¿Reemplazarlo por la venta en espera?')) {
+        return;
+      }
+
+      const restaurado: ItemCarrito[] = [];
+      let ajustados = 0;
+      for (const item of seleccionada.items) {
+        const producto = productos.find((p) => p.id === item.id);
+        if (!producto || producto.stock <= 0) {
+          ajustados += 1;
+          continue;
+        }
+        const cantidad = Math.min(Math.max(item.cantidad, 1), producto.stock);
+        if (cantidad < item.cantidad) ajustados += 1;
+        restaurado.push({ producto, cantidad });
+      }
+
+      carrito = restaurado;
+      descuentoInput.value = String(seleccionada.descuento || 0);
+      recibidoInput.value = '';
+      guardarEspera(lista.filter((v) => v.id !== id));
+      document.getElementById('esperaModal')?.classList.remove('open');
+      document.getElementById('esperaModal')?.setAttribute('aria-hidden', 'true');
+      renderCarrito();
+      renderProductos();
+      toast(
+        ajustados > 0
+          ? `Venta "${seleccionada.etiqueta}" retomada (algunos ítems ajustados por stock)`
+          : `Venta "${seleccionada.etiqueta}" retomada`,
+        'ok',
+      );
     }
 
     function agregarProducto(producto: Producto): void {
@@ -600,8 +753,28 @@ import Icon from '../components/Icon.astro';
     });
 
     cobrarBtn.addEventListener('click', () => void cobrar());
+    pausarBtn.addEventListener('click', pausarVentaActual);
+    verEsperaBtn.addEventListener('click', () => {
+      renderListaEspera();
+      abrirModal('esperaModal');
+    });
+    esperaBody.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const retomarBtn = target.closest<HTMLButtonElement>('[data-retomar]');
+      if (retomarBtn?.dataset.retomar) {
+        retomarVenta(retomarBtn.dataset.retomar);
+        return;
+      }
+      const descartarBtn = target.closest<HTMLButtonElement>('[data-descartar]');
+      if (descartarBtn?.dataset.descartar) {
+        const id = descartarBtn.dataset.descartar;
+        guardarEspera(leerEspera().filter((v) => v.id !== id));
+        renderListaEspera();
+      }
+    });
     document.getElementById('imprimirTicket')?.addEventListener('click', () => window.print());
 
+    actualizarBotonEspera();
     inicializarModales();
     void cargarDatos();
   </script>
