@@ -1,0 +1,38 @@
+# Copy to .github/ISSUE_TEMPLATE/bug.yml
+name: Bug
+description: Something does not work as it should
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happens
+      description: Describe the problem and the expected result.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click on ...
+        3. See the error
+    validations:
+      required: true
+  - type: dropdown
+    id: urgency
+    attributes:
+      label: Does it affect production?
+      description: If it does and it is urgent, it is handled as a hotfix (branch from main). Otherwise as a bugfix (branch from develop).
+      options:
+        - No, only in development (bugfix)
+        - Yes, and it is urgent (hotfix)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v1.4.0
