@@ -66,6 +66,7 @@ export const metodoPagoLabel: Record<string, string> = {
   EFECTIVO: 'Efectivo',
   TARJETA: 'Tarjeta',
   TRANSFERENCIA: 'Transferencia',
+  MIXTO: 'Mixto',
 };
 
 export const tipoMovimientoLabel: Record<string, string> = {

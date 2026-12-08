@@ -82,6 +82,9 @@ import Icon from '../components/Icon.astro';
             <button class="pay-method" type="button" data-metodo="TRANSFERENCIA">
               <Icon name="transfer" size={16} /> Transf.
             </button>
+            <button class="pay-method" type="button" data-metodo="MIXTO">
+              <Icon name="card" size={16} /> Mixto
+            </button>
           </div>
 
           <div class="cash-box visible" id="cashBox">
@@ -106,6 +109,37 @@ import Icon from '../components/Icon.astro';
             <div class="change-row">
               <span>Cambio</span>
               <strong id="cambio">$ 0</strong>
+            </div>
+          </div>
+
+          <div class="cash-box" id="mixtoBox">
+            <div class="form-grid">
+              <div class="cash-input">
+                <input
+                  class="input"
+                  id="mixtoEfectivo"
+                  type="number"
+                  min="0"
+                  step="100"
+                  inputmode="numeric"
+                  placeholder="Efectivo"
+                />
+              </div>
+              <div class="cash-input">
+                <input
+                  class="input"
+                  id="mixtoDigital"
+                  type="number"
+                  min="0"
+                  step="100"
+                  inputmode="numeric"
+                  placeholder="Tarjeta / Transf."
+                />
+              </div>
+            </div>
+            <div class="change-row">
+              <span>Cambio</span>
+              <strong id="mixtoCambio">$ 0</strong>
             </div>
           </div>
         </div>
@@ -198,6 +232,10 @@ import Icon from '../components/Icon.astro';
     const descuentoInput = document.getElementById('descuento') as HTMLInputElement;
     const recibidoInput = document.getElementById('recibido') as HTMLInputElement;
     const cambioEl = document.getElementById('cambio') as HTMLElement;
+    const mixtoBox = document.getElementById('mixtoBox') as HTMLDivElement;
+    const mixtoEfectivoInput = document.getElementById('mixtoEfectivo') as HTMLInputElement;
+    const mixtoDigitalInput = document.getElementById('mixtoDigital') as HTMLInputElement;
+    const mixtoCambioEl = document.getElementById('mixtoCambio') as HTMLElement;
     const cobrarBtn = document.getElementById('cobrar') as HTMLButtonElement;
     const pausarBtn = document.getElementById('pausarCarrito') as HTMLButtonElement;
     const verEsperaBtn = document.getElementById('verEspera') as HTMLButtonElement;
@@ -252,6 +290,16 @@ import Icon from '../components/Icon.astro';
 
     function recibidoActual(): number {
       const valor = Number(recibidoInput.value);
+      return Number.isFinite(valor) ? valor : 0;
+    }
+
+    function mixtoEfectivoActual(): number {
+      const valor = Number(mixtoEfectivoInput.value);
+      return Number.isFinite(valor) ? valor : 0;
+    }
+
+    function mixtoDigitalActual(): number {
+      const valor = Number(mixtoDigitalInput.value);
       return Number.isFinite(valor) ? valor : 0;
     }
 
@@ -369,8 +417,17 @@ import Icon from '../components/Icon.astro';
       const cambio = metodo === 'EFECTIVO' ? Math.max(recibido - total, 0) : 0;
       cambioEl.textContent = money(cambio);
 
-      const bloqueado =
-        carrito.length === 0 || (metodo === 'EFECTIVO' && recibido > 0 && recibido < total);
+      const mixtoEfec = mixtoEfectivoActual();
+      const mixtoDig = mixtoDigitalActual();
+      const mixtoCambio =
+        metodo === 'MIXTO' ? Math.max(mixtoEfec + mixtoDig - total, 0) : 0;
+      mixtoCambioEl.textContent = money(mixtoCambio);
+
+      const bloqueadoEfectivo = metodo === 'EFECTIVO' && recibido > 0 && recibido < total;
+      const bloqueadoMixto =
+        metodo === 'MIXTO' &&
+        (mixtoEfec <= 0 || mixtoDig <= 0 || mixtoDig > total || mixtoEfec + mixtoDig < total);
+      const bloqueado = carrito.length === 0 || bloqueadoEfectivo || bloqueadoMixto;
       cobrarBtn.disabled = bloqueado;
       pausarBtn.disabled = carrito.length === 0;
 
@@ -563,6 +620,12 @@ import Icon from '../components/Icon.astro';
             ${venta.descuento > 0 ? `<div class="ticket-row"><span>Descuento</span><span>-${escapeHtml(money(venta.descuento))}</span></div>` : ''}
             <div class="ticket-total"><span>TOTAL</span><span>${escapeHtml(money(venta.total))}</span></div>
             <div class="ticket-row"><span>${escapeHtml(metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago)}</span><span>${escapeHtml(money(venta.montoRecibido))}</span></div>
+            ${
+              venta.metodoPago === 'MIXTO'
+                ? `<div class="ticket-row"><span>· Efectivo</span><span>${escapeHtml(money(venta.montoEfectivo ?? 0))}</span></div>
+                   <div class="ticket-row"><span>· Digital</span><span>${escapeHtml(money(venta.montoDigital ?? 0))}</span></div>`
+                : ''
+            }
             ${venta.cambio > 0 ? `<div class="ticket-row"><span>Cambio</span><span>${escapeHtml(money(venta.cambio))}</span></div>` : ''}
           </div>
           <div class="ticket-foot">¡Gracias por tu compra!<br />Conserva este comprobante.</div>
@@ -610,11 +673,31 @@ import Icon from '../components/Icon.astro';
       const descuento = descuentoActual(subtotal);
       const total = subtotal - descuento;
       const recibido = recibidoActual();
+      const mixtoEfec = mixtoEfectivoActual();
+      const mixtoDig = mixtoDigitalActual();
 
       if (metodo === 'EFECTIVO' && recibido < total) {
         toast('El monto recibido es menor al total', 'error');
         recibidoInput.focus();
         return;
+      }
+
+      if (metodo === 'MIXTO') {
+        if (mixtoEfec <= 0 || mixtoDig <= 0) {
+          toast('Ingresa montos mayores a cero en efectivo y medio digital', 'error');
+          mixtoEfectivoInput.focus();
+          return;
+        }
+        if (mixtoDig > total) {
+          toast('El monto digital no puede superar el total', 'error');
+          mixtoDigitalInput.focus();
+          return;
+        }
+        if (mixtoEfec + mixtoDig < total) {
+          toast('La suma de efectivo y pago digital es menor al total', 'error');
+          mixtoEfectivoInput.focus();
+          return;
+        }
       }
 
       cobrarBtn.disabled = true;
@@ -623,23 +706,39 @@ import Icon from '../components/Icon.astro';
       if (primerSpan) primerSpan.textContent = 'Procesando…';
 
       try {
+        const payload =
+          metodo === 'MIXTO'
+            ? {
+                items: carrito.map((item) => ({
+                  productoId: item.producto.id,
+                  cantidad: item.cantidad,
+                })),
+                metodoPago: metodo,
+                descuento,
+                montoEfectivo: mixtoEfec,
+                montoDigital: mixtoDig,
+              }
+            : {
+                items: carrito.map((item) => ({
+                  productoId: item.producto.id,
+                  cantidad: item.cantidad,
+                })),
+                metodoPago: metodo,
+                descuento,
+                montoRecibido: metodo === 'EFECTIVO' ? recibido : total,
+              };
+
         const venta = await api<Venta>('/ventas', {
           method: 'POST',
-          body: JSON.stringify({
-            items: carrito.map((item) => ({
-              productoId: item.producto.id,
-              cantidad: item.cantidad,
-            })),
-            metodoPago: metodo,
-            descuento,
-            montoRecibido: metodo === 'EFECTIVO' ? recibido : total,
-          }),
+          body: JSON.stringify(payload),
         });
 
         carrito = [];
         sessionStorage.removeItem(CARRITO_KEY);
         descuentoInput.value = '0';
         recibidoInput.value = '';
+        mixtoEfectivoInput.value = '';
+        mixtoDigitalInput.value = '';
         mostrarTicket(venta);
         await cargarDatos();
         toast(`Venta ${venta.numero} registrada`, 'ok');
@@ -732,6 +831,8 @@ import Icon from '../components/Icon.astro';
 
     descuentoInput.addEventListener('input', renderCarrito);
     recibidoInput.addEventListener('input', renderCarrito);
+    mixtoEfectivoInput.addEventListener('input', renderCarrito);
+    mixtoDigitalInput.addEventListener('input', renderCarrito);
 
     document.getElementById('quickCash')?.addEventListener('click', (event) => {
       const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-monto]');
@@ -749,6 +850,7 @@ import Icon from '../components/Icon.astro';
         el.classList.toggle('active', el.dataset.metodo === metodo);
       });
       cashBox.classList.toggle('visible', metodo === 'EFECTIVO');
+      mixtoBox.classList.toggle('visible', metodo === 'MIXTO');
       renderCarrito();
     });
 

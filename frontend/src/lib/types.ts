@@ -56,7 +56,7 @@ export interface Movimiento {
   fecha: string;
 }
 
-export type MetodoPago = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA';
+export type MetodoPago = 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'MIXTO';
 export type EstadoVenta = 'COMPLETADA' | 'ANULADA';
 
 export interface Caja {
@@ -100,6 +100,8 @@ export interface Venta extends VentaResumen {
   subtotal: number;
   descuento: number;
   montoRecibido: number;
+  montoEfectivo?: number;
+  montoDigital?: number;
   cambio: number;
   detalles: DetalleVenta[];
   fechaAnulacion: string | null;
