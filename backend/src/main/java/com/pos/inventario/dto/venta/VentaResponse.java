@@ -26,7 +26,8 @@ public record VentaResponse(
 		List<DetalleVentaResponse> detalles,
 		Instant fechaAnulacion,
 		String usuarioAnulacion,
-		String motivoAnulacion) {
+		String motivoAnulacion,
+		String nota) {
 
 	public static VentaResponse desde(Venta v) {
 		List<DetalleVentaResponse> detalles = v.getDetalles().stream()
@@ -56,6 +57,7 @@ public record VentaResponse(
 				detalles,
 				v.getFechaAnulacion(),
 				v.getUsuarioAnulacion() != null ? v.getUsuarioAnulacion().getNombre() : null,
-				v.getMotivoAnulacion());
+				v.getMotivoAnulacion(),
+				v.getNota());
 	}
 }

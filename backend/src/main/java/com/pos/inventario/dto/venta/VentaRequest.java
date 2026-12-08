@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,10 +27,19 @@ public record VentaRequest(
 		BigDecimal montoEfectivo,
 
 		@DecimalMin(value = "0.00", message = "El monto digital no puede ser negativo")
-		BigDecimal montoDigital) {
+		BigDecimal montoDigital,
+
+		@Size(max = 255, message = "La nota no puede superar 255 caracteres")
+		String nota) {
 
 	public VentaRequest(List<ItemVentaRequest> items, MetodoPago metodoPago,
 			BigDecimal descuento, BigDecimal montoRecibido) {
-		this(items, metodoPago, descuento, montoRecibido, null, null);
+		this(items, metodoPago, descuento, montoRecibido, null, null, null);
+	}
+
+	public VentaRequest(List<ItemVentaRequest> items, MetodoPago metodoPago,
+			BigDecimal descuento, BigDecimal montoRecibido,
+			BigDecimal montoEfectivo, BigDecimal montoDigital) {
+		this(items, metodoPago, descuento, montoRecibido, montoEfectivo, montoDigital, null);
 	}
 }

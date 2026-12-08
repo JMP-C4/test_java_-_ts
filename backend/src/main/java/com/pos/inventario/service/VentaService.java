@@ -138,6 +138,7 @@ public class VentaService {
 		venta.setMontoEfectivo(efectivoNeto);
 		venta.setMontoDigital(digitalNeto);
 		venta.setCambio(cambio);
+		venta.setNota(request.nota() != null && !request.nota().isBlank() ? request.nota().trim() : null);
 		ventaRepository.save(venta);
 		venta.setNumero(String.format("V-%06d", venta.getId()));
 

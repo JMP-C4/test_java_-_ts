@@ -78,6 +78,9 @@ public class Venta {
 	@Column(length = 255)
 	private String motivoAnulacion;
 
+	@Column(length = 255)
+	private String nota;
+
 	@OneToMany(mappedBy = "venta", cascade = CascadeType.ALL, orphanRemoval = true)
 	private List<DetalleVenta> detalles = new ArrayList<>();
 
