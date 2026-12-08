@@ -179,4 +179,21 @@ class VentaYCajaServiceTests {
 				() -> ventaService.registrar(request, "cajero"));
 		assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
 	}
+
+	@Test
+	void registrarVenta_guardaNotaRecortada() {
+		cajaService.abrir(new AbrirCajaRequest(new BigDecimal("50000")), "cajero");
+		Producto producto = obtenerProductoPorCodigo("7702001000011");
+
+		VentaResponse venta = ventaService.registrar(new VentaRequest(
+				List.of(new ItemVentaRequest(producto.getId(), 1)),
+				MetodoPago.TARJETA,
+				BigDecimal.ZERO,
+				null,
+				null,
+				null,
+				"  Cliente Juan Pérez  "), "cajero");
+
+		assertEquals("Cliente Juan Pérez", venta.nota());
+	}
 }
