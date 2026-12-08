@@ -79,12 +79,19 @@ import Icon from '../components/Icon.astro';
             <select class="select" id="filtroProducto" aria-label="Filtrar por producto">
               <option value="">Todos los productos</option>
             </select>
+            <select class="select" id="filtroTipo" aria-label="Filtrar por tipo de movimiento">
+              <option value="">Todos los tipos</option>
+              <option value="ENTRADA">Entrada</option>
+              <option value="SALIDA">Salida</option>
+              <option value="AJUSTE">Ajuste</option>
+            </select>
             <select class="select" id="limite" aria-label="Cantidad de movimientos">
               <option value="25">25</option>
               <option value="50" selected>50</option>
               <option value="100">100</option>
               <option value="200">200</option>
             </select>
+            <button class="btn" id="exportarCsv" type="button">Exportar CSV</button>
           </div>
         </div>
         <div class="card-body" style="padding-top: 12px;">
@@ -114,6 +121,7 @@ import Icon from '../components/Icon.astro';
   <script>
     import type { Movimiento, Producto, TipoMovimiento } from '../lib/types';
     import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { descargarCsv } from '../lib/csv';
     import { escapeHtml } from '../lib/dom';
     import { fechaHora, num, tipoMovimientoLabel } from '../lib/format';
     import { aplicarPermisos, esAdmin } from '../lib/permissions';
@@ -124,12 +132,15 @@ import Icon from '../components/Icon.astro';
     const admin = esAdmin(usuario);
 
     let productos: Producto[] = [];
+    let movimientosActuales: Movimiento[] = [];
     let tipo: TipoMovimiento = 'ENTRADA';
 
     const grid = document.getElementById('inventoryGrid') as HTMLDivElement;
     const productoSelect = document.getElementById('producto') as HTMLSelectElement;
     const filtroProducto = document.getElementById('filtroProducto') as HTMLSelectElement;
+    const filtroTipo = document.getElementById('filtroTipo') as HTMLSelectElement;
     const limite = document.getElementById('limite') as HTMLSelectElement;
+    const exportarCsvBtn = document.getElementById('exportarCsv') as HTMLButtonElement;
     const cantidad = document.getElementById('cantidad') as HTMLInputElement;
     const cantidadLabel = document.getElementById('cantidadLabel') as HTMLElement;
     const cantidadHint = document.getElementById('cantidadHint') as HTMLElement;
@@ -226,12 +237,18 @@ import Icon from '../components/Icon.astro';
       pintarPreview();
     }
 
+    function movimientosFiltrados(): Movimiento[] {
+      const tipoFiltro = filtroTipo.value as TipoMovimiento | '';
+      if (!tipoFiltro) return movimientosActuales;
+      return movimientosActuales.filter((m) => m.tipo === tipoFiltro);
+    }
+
     async function cargarMovimientos(): Promise<void> {
       const params = new URLSearchParams({ limite: limite.value });
       if (filtroProducto.value) params.set('productoId', filtroProducto.value);
       movimientosSub.textContent = `Últimos ${limite.value} movimientos`;
-      const movimientos = await api<Movimiento[]>(`/inventario/movimientos?${params.toString()}`);
-      renderTabla(movimientos);
+      movimientosActuales = await api<Movimiento[]>(`/inventario/movimientos?${params.toString()}`);
+      renderTabla(movimientosFiltrados());
     }
 
     async function cargarTodo(): Promise<void> {
@@ -265,7 +282,31 @@ import Icon from '../components/Icon.astro';
     productoSelect.addEventListener('change', pintarPreview);
     cantidad.addEventListener('input', pintarPreview);
     filtroProducto.addEventListener('change', () => void cargarMovimientos().catch((e) => toast(mensajeError(e), 'error')));
+    filtroTipo.addEventListener('change', () => renderTabla(movimientosFiltrados()));
     limite.addEventListener('change', () => void cargarMovimientos().catch((e) => toast(mensajeError(e), 'error')));
+    exportarCsvBtn.addEventListener('click', () => {
+      const filtrados = movimientosFiltrados();
+      if (filtrados.length === 0) {
+        toast('No hay movimientos para exportar con los filtros actuales', 'error');
+        return;
+      }
+      const hoy = new Date().toISOString().slice(0, 10);
+      descargarCsv(
+        `inventario-${hoy}.csv`,
+        ['Fecha', 'Producto', 'Tipo', 'Cantidad', 'Stock Anterior', 'Stock Nuevo', 'Usuario', 'Motivo'],
+        filtrados.map((m) => [
+          fechaHora(m.fecha),
+          m.productoNombre,
+          tipoMovimientoLabel[m.tipo] ?? m.tipo,
+          m.cantidad,
+          m.stockAnterior,
+          m.stockNuevo,
+          m.usuario,
+          m.motivo ?? '',
+        ]),
+      );
+      toast(`${filtrados.length} movimiento(s) exportados a CSV`, 'ok');
+    });
 
     document.getElementById('movimientoForm')?.addEventListener('submit', async (event) => {
       event.preventDefault();
