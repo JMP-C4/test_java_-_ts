@@ -137,4 +137,46 @@ class VentaYCajaServiceTests {
 		assertEquals(0, new BigDecimal("-500").compareTo(cierre.diferencia()));
 		assertEquals(2L, cierre.numeroVentas());
 	}
+
+	@Test
+	void registrarVentaMixta_calculaCambioYSumaEfectivoNetoEnCaja() {
+		cajaService.abrir(new AbrirCajaRequest(new BigDecimal("50000")), "cajero");
+		Producto producto = obtenerProductoPorCodigo("7702001000011"); // 2000 COP
+
+		VentaResponse venta = ventaService.registrar(new VentaRequest(
+				List.of(new ItemVentaRequest(producto.getId(), 2)), // total 4000
+				MetodoPago.MIXTO,
+				BigDecimal.ZERO,
+				null,
+				new BigDecimal("3000"),
+				new BigDecimal("2000")), "cajero");
+
+		assertEquals(MetodoPago.MIXTO, venta.metodoPago());
+		assertEquals(0, new BigDecimal("5000").compareTo(venta.montoRecibido()));
+		assertEquals(0, new BigDecimal("2000").compareTo(venta.montoEfectivo()));
+		assertEquals(0, new BigDecimal("2000").compareTo(venta.montoDigital()));
+		assertEquals(0, new BigDecimal("1000").compareTo(venta.cambio()));
+
+		CajaResponse cierre = cajaService.cerrar(new CerrarCajaRequest(new BigDecimal("52000")));
+		assertEquals(0, new BigDecimal("52000").compareTo(cierre.montoEsperado()));
+		assertEquals(0, BigDecimal.ZERO.compareTo(cierre.diferencia()));
+	}
+
+	@Test
+	void registrarVentaMixta_fallaSiSumaEsMenorAlTotal() {
+		cajaService.abrir(new AbrirCajaRequest(new BigDecimal("50000")), "cajero");
+		Producto producto = obtenerProductoPorCodigo("7702001000011"); // 2000 COP
+
+		VentaRequest request = new VentaRequest(
+				List.of(new ItemVentaRequest(producto.getId(), 2)), // total 4000
+				MetodoPago.MIXTO,
+				BigDecimal.ZERO,
+				null,
+				new BigDecimal("1500"),
+				new BigDecimal("2000"));
+
+		ApiException ex = assertThrows(ApiException.class,
+				() -> ventaService.registrar(request, "cajero"));
+		assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
+	}
 }
