@@ -107,6 +107,7 @@ export interface Venta extends VentaResumen {
   fechaAnulacion: string | null;
   usuarioAnulacion: string | null;
   motivoAnulacion: string | null;
+  nota?: string | null;
 }
 
 export interface VentaDia {

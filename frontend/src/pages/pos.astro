@@ -47,8 +47,8 @@ import Icon from '../components/Icon.astro';
             <button class="btn btn-ghost btn-sm" id="verEspera" type="button" hidden>
               En espera (<span id="esperaCount">0</span>)
             </button>
-            <button class="btn btn-ghost btn-sm" id="pausarCarrito" type="button" disabled title="Guardar venta en espera">
-              Pausar
+            <button class="btn btn-ghost btn-sm" id="pausarCarrito" type="button" disabled title="Guardar venta en espera (F8)">
+              Pausar <kbd>F8</kbd>
             </button>
             <button class="btn btn-ghost btn-sm" id="limpiarCarrito" type="button">
               <Icon name="trash" size={13} /> Limpiar
@@ -66,6 +66,16 @@ import Icon from '../components/Icon.astro';
           <div class="discount-row">
             <span>Descuento</span>
             <input class="input" id="descuento" type="number" min="0" step="100" value="0" />
+          </div>
+          <div class="field" style="margin-top: 8px;">
+            <input
+              class="input"
+              id="notaVenta"
+              type="text"
+              maxlength="255"
+              placeholder="Nota o cliente (opcional)…"
+              autocomplete="off"
+            />
           </div>
           <div class="summary-row total">
             <span>Total</span>
@@ -144,8 +154,8 @@ import Icon from '../components/Icon.astro';
           </div>
         </div>
 
-        <button class="charge-btn" id="cobrar" type="button" disabled>
-          <span>Cobrar</span>
+        <button class="charge-btn" id="cobrar" type="button" disabled title="Cobrar venta (F4)">
+          <span>Cobrar <kbd>F4</kbd></span>
           <span id="cobrarTotal">$ 0</span>
         </button>
       </aside>
@@ -230,6 +240,7 @@ import Icon from '../components/Icon.astro';
     const totalEl = document.getElementById('total') as HTMLElement;
     const cobrarTotalEl = document.getElementById('cobrarTotal') as HTMLElement;
     const descuentoInput = document.getElementById('descuento') as HTMLInputElement;
+    const notaInput = document.getElementById('notaVenta') as HTMLInputElement;
     const recibidoInput = document.getElementById('recibido') as HTMLInputElement;
     const cambioEl = document.getElementById('cambio') as HTMLElement;
     const mixtoBox = document.getElementById('mixtoBox') as HTMLDivElement;
@@ -612,6 +623,7 @@ import Icon from '../components/Icon.astro';
           <div class="ticket-divider"></div>
           <div class="ticket-row"><span>${escapeHtml(venta.numero)}</span><span>${escapeHtml(fechaHora(venta.fecha))}</span></div>
           <div class="ticket-row"><span>Cajero</span><span>${escapeHtml(venta.cajero)}</span></div>
+          ${venta.nota ? `<div class="ticket-row"><span>Nota</span><span>${escapeHtml(venta.nota)}</span></div>` : ''}
           <div class="ticket-divider"></div>
           <div class="ticket-items">${lineas}</div>
           <div class="ticket-divider"></div>
@@ -717,6 +729,7 @@ import Icon from '../components/Icon.astro';
                 descuento,
                 montoEfectivo: mixtoEfec,
                 montoDigital: mixtoDig,
+                nota: notaInput.value.trim() || null,
               }
             : {
                 items: carrito.map((item) => ({
@@ -726,6 +739,7 @@ import Icon from '../components/Icon.astro';
                 metodoPago: metodo,
                 descuento,
                 montoRecibido: metodo === 'EFECTIVO' ? recibido : total,
+                nota: notaInput.value.trim() || null,
               };
 
         const venta = await api<Venta>('/ventas', {
@@ -736,6 +750,7 @@ import Icon from '../components/Icon.astro';
         carrito = [];
         sessionStorage.removeItem(CARRITO_KEY);
         descuentoInput.value = '0';
+        notaInput.value = '';
         recibidoInput.value = '';
         mixtoEfectivoInput.value = '';
         mixtoDigitalInput.value = '';
@@ -791,6 +806,22 @@ import Icon from '../components/Icon.astro';
         event.preventDefault();
         buscarInput.focus();
         buscarInput.select();
+        return;
+      }
+      if (event.key === 'F4') {
+        event.preventDefault();
+        if (!cobrarBtn.disabled) void cobrar();
+        return;
+      }
+      if (event.key === 'F8') {
+        event.preventDefault();
+        if (!pausarBtn.disabled) pausarVentaActual();
+        return;
+      }
+      if (event.key === 'Escape' && document.activeElement === buscarInput && buscarInput.value) {
+        buscarInput.value = '';
+        busqueda = '';
+        renderProductos();
       }
     });
 
