@@ -1,0 +1,302 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Caja" subtitle="Abre el turno, cobra y cuadra al final" active="caja">
+  <div class="page">
+    <div class="cash-hero">
+      <section class="cash-card" id="estadoCard">
+        <div class="loading-row" style="padding: 30px; text-align: center; color: var(--muted);">
+          <span class="spinner"></span> Consultando caja…
+        </div>
+      </section>
+
+      <section class="card" id="accionCard">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title" id="accionTitle">Abrir caja</h2>
+            <p class="card-sub" id="accionSub">Registra el efectivo con el que inicia el turno.</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="cajaForm" class="stack">
+            <div class="field">
+              <label class="label" for="monto" id="montoLabel">Monto inicial</label>
+              <input class="input" id="monto" type="number" min="0" step="100" value="0" required />
+              <span class="hint" id="montoHint">Base de efectivo para dar vueltas.</span>
+            </div>
+
+            <div id="cierrePreview" hidden>
+              <div class="cash-metrics">
+                <div class="cash-metric">
+                  <span class="label">Efectivo esperado</span>
+                  <div class="value" id="esperadoPreview">—</div>
+                </div>
+                <div class="cash-metric">
+                  <span class="label">Diferencia</span>
+                  <div class="value" id="diferenciaPreview">—</div>
+                </div>
+              </div>
+            </div>
+
+            <button class="btn btn-primary btn-block" id="accionBtn" type="submit">
+              <Icon name="wallet" size={15} /> Abrir caja
+            </button>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title">Historial de turnos</h2>
+          <p class="card-sub">Aperturas y cierres con su diferencia</p>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="recargar" type="button">
+          <Icon name="refresh" size={13} /> Actualizar
+        </button>
+      </div>
+      <div class="card-body" style="padding-top: 12px;">
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Turno</th>
+                <th>Apertura</th>
+                <th>Cierre</th>
+                <th>Abrió</th>
+                <th class="num">Inicial</th>
+                <th class="num">Ventas</th>
+                <th class="num">Esperado</th>
+                <th class="num">Declarado</th>
+                <th class="num">Diferencia</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="historial">
+              <tr class="loading-row"><td colspan="10">Cargando historial…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    import type { Caja } from '../lib/types';
+    import { api, mensajeError } from '../lib/api';
+    import { escapeHtml } from '../lib/dom';
+    import { fechaHora, money, num } from '../lib/format';
+    import { toast } from '../lib/toast';
+
+    let actual: Caja | undefined;
+    let historial: Caja[] = [];
+
+    const estadoCard = document.getElementById('estadoCard') as HTMLElement;
+    const accionTitle = document.getElementById('accionTitle') as HTMLElement;
+    const accionSub = document.getElementById('accionSub') as HTMLElement;
+    const montoLabel = document.getElementById('montoLabel') as HTMLElement;
+    const monto = document.getElementById('monto') as HTMLInputElement;
+    const montoHint = document.getElementById('montoHint') as HTMLElement;
+    const cierrePreview = document.getElementById('cierrePreview') as HTMLDivElement;
+    const esperadoPreview = document.getElementById('esperadoPreview') as HTMLElement;
+    const diferenciaPreview = document.getElementById('diferenciaPreview') as HTMLElement;
+    const accionBtn = document.getElementById('accionBtn') as HTMLButtonElement;
+    const historialBody = document.getElementById('historial') as HTMLTableSectionElement;
+    const form = document.getElementById('cajaForm') as HTMLFormElement;
+
+    function diferenciaDeclarada(): number {
+      if (!actual) return 0;
+      return (Number(monto.value) || 0) - Number(actual.montoEsperado);
+    }
+
+    function pintarPreview(): void {
+      if (!actual) return;
+      const diferencia = diferenciaDeclarada();
+      esperadoPreview.textContent = money(actual.montoEsperado);
+      diferenciaPreview.textContent =
+        (diferencia > 0 ? '+' : diferencia < 0 ? '−' : '') + money(Math.abs(diferencia));
+      diferenciaPreview.style.color =
+        Math.abs(diferencia) < 1 ? 'var(--success)' : diferencia > 0 ? 'var(--warning)' : 'var(--danger)';
+    }
+
+    function pintarEstado(): void {
+      if (actual) {
+        estadoCard.classList.remove('closed');
+        estadoCard.innerHTML = `
+          <div class="cash-state">
+            <div>
+              <span class="badge badge-ok"><span class="dot"></span> Caja abierta</span>
+              <p class="card-sub" style="margin-top: 8px;">Turno #${actual.id} · desde ${escapeHtml(fechaHora(actual.fechaApertura))}</p>
+            </div>
+            <span class="badge badge-role">${escapeHtml(actual.usuario)}</span>
+          </div>
+          <div>
+            <span class="label">Efectivo esperado en caja</span>
+            <div class="cash-amount">${escapeHtml(money(actual.montoEsperado))}</div>
+            <p class="card-sub">${escapeHtml(money(actual.montoInicial))} inicial + ${escapeHtml(money(actual.ventasEfectivo))} en efectivo</p>
+          </div>
+          <div class="cash-metrics">
+            <div class="cash-metric">
+              <span class="label">Ventas efectivo</span>
+              <div class="value">${escapeHtml(money(actual.ventasEfectivo))}</div>
+            </div>
+            <div class="cash-metric">
+              <span class="label">Otros medios</span>
+              <div class="value">${escapeHtml(money(actual.ventasOtros))}</div>
+            </div>
+            <div class="cash-metric">
+              <span class="label">Total vendido</span>
+              <div class="value">${escapeHtml(money(actual.totalVentas))}</div>
+            </div>
+            <div class="cash-metric">
+              <span class="label">Número de ventas</span>
+              <div class="value">${escapeHtml(num(actual.numeroVentas))}</div>
+            </div>
+          </div>`;
+        return;
+      }
+
+      estadoCard.classList.add('closed');
+      const ultima = historial.find((c) => c.estado === 'CERRADA');
+      estadoCard.innerHTML = `
+        <div class="cash-state">
+          <div>
+            <span class="badge badge-danger"><span class="dot"></span> Caja cerrada</span>
+            <p class="card-sub" style="margin-top: 8px;">Abre un turno para empezar a cobrar.</p>
+          </div>
+        </div>
+        <div class="empty-state" style="padding: 26px 10px;">
+          <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/></svg></span>
+          <div class="empty-title">Sin turno activo</div>
+          <div class="empty-text">El efectivo esperado se calcula con la base inicial más las ventas en efectivo.</div>
+        </div>
+        ${
+          ultima
+            ? `<div class="difference ${Number(ultima.diferencia ?? 0) >= 0 ? 'positive' : 'negative'}">
+                 <span>Último cierre · ${escapeHtml(fechaHora(ultima.fechaCierre))}</span>
+                 <strong>${escapeHtml(money(ultima.diferencia ?? 0))}</strong>
+               </div>`
+            : ''
+        }`;
+    }
+
+    function pintarAccion(): void {
+      if (actual) {
+        accionTitle.textContent = 'Cerrar caja';
+        accionSub.textContent = 'Cuenta el efectivo físico y declara el total.';
+        montoLabel.textContent = 'Monto declarado';
+        montoHint.textContent = 'Efectivo contado físicamente en el cajón.';
+        accionBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> Cerrar caja';
+        cierrePreview.hidden = false;
+        monto.value = String(actual.montoEsperado);
+        pintarPreview();
+      } else {
+        accionTitle.textContent = 'Abrir caja';
+        accionSub.textContent = 'Registra el efectivo con el que inicia el turno.';
+        montoLabel.textContent = 'Monto inicial';
+        montoHint.textContent = 'Base de efectivo para dar vueltas.';
+        accionBtn.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01"/><path d="M18 12h.01"/></svg> Abrir caja';
+        cierrePreview.hidden = true;
+        monto.value = '0';
+      }
+    }
+
+    function pintarHistorial(): void {
+      if (historial.length === 0) {
+        historialBody.innerHTML = `
+          <tr>
+            <td colspan="10" class="table-empty">
+              <div class="empty-state">
+                <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+                <div class="empty-title">Aún no hay turnos</div>
+                <div class="empty-text">Cuando abras la caja, el turno quedará registrado aquí.</div>
+              </div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      historialBody.innerHTML = historial
+        .map((caja) => {
+          const diferencia = caja.diferencia === null ? null : Number(caja.diferencia);
+          const claseDiff =
+            diferencia === null ? '' : Math.abs(diferencia) < 1 ? 'positive' : diferencia > 0 ? 'positive' : 'negative';
+          return `
+            <tr>
+              <td class="mono">#${caja.id}</td>
+              <td class="nowrap muted">${escapeHtml(fechaHora(caja.fechaApertura))}</td>
+              <td class="nowrap muted">${escapeHtml(fechaHora(caja.fechaCierre))}</td>
+              <td>${escapeHtml(caja.usuario)}</td>
+              <td class="num">${escapeHtml(money(caja.montoInicial))}</td>
+              <td class="num">${escapeHtml(money(caja.totalVentas))}<div class="cell-sub">${escapeHtml(num(caja.numeroVentas))} ventas</div></td>
+              <td class="num">${escapeHtml(money(caja.montoEsperado))}</td>
+              <td class="num">${caja.montoDeclarado === null ? '—' : escapeHtml(money(caja.montoDeclarado))}</td>
+              <td class="num history-diff ${claseDiff}">${diferencia === null ? '—' : escapeHtml(money(diferencia))}</td>
+              <td><span class="badge ${caja.estado === 'ABIERTA' ? 'badge-ok' : 'badge-muted'}">${caja.estado === 'ABIERTA' ? 'Abierta' : 'Cerrada'}</span></td>
+            </tr>`;
+        })
+        .join('');
+    }
+
+    async function cargar(): Promise<void> {
+      try {
+        const [caja, lista] = await Promise.all([
+          api<Caja | undefined>('/caja/actual'),
+          api<Caja[]>('/caja/historial'),
+        ]);
+        actual = caja;
+        historial = lista;
+        pintarEstado();
+        pintarAccion();
+        pintarHistorial();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const valor = Number(monto.value);
+      if (!Number.isFinite(valor) || valor < 0) {
+        toast('Ingresa un monto válido', 'error');
+        return;
+      }
+
+      accionBtn.disabled = true;
+      try {
+        if (actual) {
+          const cerrada = await api<Caja>('/caja/cerrar', {
+            method: 'POST',
+            body: JSON.stringify({ montoDeclarado: valor }),
+          });
+          const diferencia = Number(cerrada.diferencia ?? 0);
+          toast(
+            Math.abs(diferencia) < 1
+              ? 'Caja cerrada sin diferencia'
+              : `Caja cerrada con diferencia de ${money(diferencia)}`,
+            Math.abs(diferencia) < 1 ? 'ok' : 'error',
+          );
+        } else {
+          await api<Caja>('/caja/abrir', {
+            method: 'POST',
+            body: JSON.stringify({ montoInicial: valor }),
+          });
+          toast('Caja abierta', 'ok');
+        }
+        await cargar();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        accionBtn.disabled = false;
+      }
+    });
+
+    monto.addEventListener('input', pintarPreview);
+    document.getElementById('recargar')?.addEventListener('click', () => void cargar());
+
+    void cargar();
+  </script>
+</AppLayout>
