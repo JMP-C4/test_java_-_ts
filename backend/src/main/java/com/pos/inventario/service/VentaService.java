@@ -88,6 +88,8 @@ public class VentaService {
 
 		BigDecimal recibido;
 		BigDecimal cambio;
+		BigDecimal efectivoNeto;
+		BigDecimal digitalNeto;
 		if (request.metodoPago() == MetodoPago.EFECTIVO) {
 			if (request.montoRecibido() == null) {
 				throw new ApiException(HttpStatus.BAD_REQUEST,
@@ -99,15 +101,42 @@ public class VentaService {
 			}
 			recibido = request.montoRecibido();
 			cambio = recibido.subtract(total);
+			efectivoNeto = total;
+			digitalNeto = BigDecimal.ZERO;
+		} else if (request.metodoPago() == MetodoPago.MIXTO) {
+			BigDecimal efec = request.montoEfectivo();
+			BigDecimal dig = request.montoDigital();
+			if (efec == null || dig == null
+					|| efec.compareTo(BigDecimal.ZERO) <= 0
+					|| dig.compareTo(BigDecimal.ZERO) <= 0) {
+				throw new ApiException(HttpStatus.BAD_REQUEST,
+						"En pago mixto debes indicar montos mayores a cero en efectivo y medio digital");
+			}
+			if (dig.compareTo(total) > 0) {
+				throw new ApiException(HttpStatus.BAD_REQUEST,
+						"El monto digital no puede superar el total de la venta");
+			}
+			recibido = efec.add(dig);
+			if (recibido.compareTo(total) < 0) {
+				throw new ApiException(HttpStatus.BAD_REQUEST,
+						"La suma de efectivo y pago digital es menor al total de la venta");
+			}
+			cambio = recibido.subtract(total);
+			efectivoNeto = total.subtract(dig);
+			digitalNeto = dig;
 		} else {
 			recibido = total;
 			cambio = BigDecimal.ZERO;
+			efectivoNeto = BigDecimal.ZERO;
+			digitalNeto = total;
 		}
 
 		venta.setSubtotal(subtotal);
 		venta.setDescuento(descuento);
 		venta.setTotal(total);
 		venta.setMontoRecibido(recibido);
+		venta.setMontoEfectivo(efectivoNeto);
+		venta.setMontoDigital(digitalNeto);
 		venta.setCambio(cambio);
 		ventaRepository.save(venta);
 		venta.setNumero(String.format("V-%06d", venta.getId()));

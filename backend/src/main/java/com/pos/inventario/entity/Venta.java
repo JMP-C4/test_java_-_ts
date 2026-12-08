@@ -57,6 +57,12 @@ public class Venta {
 	private BigDecimal montoRecibido = BigDecimal.ZERO;
 
 	@Column(nullable = false, precision = 12, scale = 2)
+	private BigDecimal montoEfectivo = BigDecimal.ZERO;
+
+	@Column(nullable = false, precision = 12, scale = 2)
+	private BigDecimal montoDigital = BigDecimal.ZERO;
+
+	@Column(nullable = false, precision = 12, scale = 2)
 	private BigDecimal cambio = BigDecimal.ZERO;
 
 	@Enumerated(EnumType.STRING)

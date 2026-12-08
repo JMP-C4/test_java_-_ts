@@ -54,7 +54,7 @@ public class CajaService {
 		CajaSesion caja = cajaRepository.findFirstByEstadoOrderByFechaAperturaDesc(EstadoCaja.ABIERTA)
 				.orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "No hay una caja abierta"));
 
-		BigDecimal efectivo = ventaRepository.sumTotalPorCajaYMetodo(caja.getId(), MetodoPago.EFECTIVO);
+		BigDecimal efectivo = ventaRepository.sumEfectivoPorCaja(caja.getId());
 		BigDecimal esperado = caja.getMontoInicial().add(efectivo);
 
 		caja.setMontoEsperado(esperado);
@@ -73,7 +73,7 @@ public class CajaService {
 	}
 
 	private CajaResponse mapear(CajaSesion caja) {
-		BigDecimal efectivo = ventaRepository.sumTotalPorCajaYMetodo(caja.getId(), MetodoPago.EFECTIVO);
+		BigDecimal efectivo = ventaRepository.sumEfectivoPorCaja(caja.getId());
 		BigDecimal total = ventaRepository.sumTotalPorCaja(caja.getId());
 		BigDecimal otros = total.subtract(efectivo);
 		BigDecimal esperado = caja.getMontoInicial().add(efectivo);

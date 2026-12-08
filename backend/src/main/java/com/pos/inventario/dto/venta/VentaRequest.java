@@ -20,5 +20,16 @@ public record VentaRequest(
 		BigDecimal descuento,
 
 		@DecimalMin(value = "0.00", message = "El monto recibido no puede ser negativo")
-		BigDecimal montoRecibido) {
+		BigDecimal montoRecibido,
+
+		@DecimalMin(value = "0.00", message = "El monto en efectivo no puede ser negativo")
+		BigDecimal montoEfectivo,
+
+		@DecimalMin(value = "0.00", message = "El monto digital no puede ser negativo")
+		BigDecimal montoDigital) {
+
+	public VentaRequest(List<ItemVentaRequest> items, MetodoPago metodoPago,
+			BigDecimal descuento, BigDecimal montoRecibido) {
+		this(items, metodoPago, descuento, montoRecibido, null, null);
+	}
 }

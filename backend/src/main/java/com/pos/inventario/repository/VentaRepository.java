@@ -47,6 +47,13 @@ public interface VentaRepository extends JpaRepository<Venta, Long> {
 	BigDecimal sumTotalPorCajaYMetodo(@Param("cajaId") Long cajaId, @Param("metodo") MetodoPago metodo);
 
 	@Query("""
+			select coalesce(sum(v.montoEfectivo), 0) from Venta v
+			where v.estado = com.pos.inventario.entity.enums.EstadoVenta.COMPLETADA
+			  and v.cajaSesion.id = :cajaId
+			""")
+	BigDecimal sumEfectivoPorCaja(@Param("cajaId") Long cajaId);
+
+	@Query("""
 			select coalesce(sum(v.total), 0) from Venta v
 			where v.estado = com.pos.inventario.entity.enums.EstadoVenta.COMPLETADA
 			  and v.cajaSesion.id = :cajaId
