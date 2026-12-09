@@ -1,0 +1,358 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Productos" subtitle="Catálogo, precios y existencias" active="productos">
+  <div class="page">
+    <div class="page-actions">
+      <div class="toolbar">
+        <div class="search-box">
+          <Icon name="search" size={16} />
+          <input
+            class="input"
+            id="buscar"
+            type="search"
+            placeholder="Buscar por nombre o código…"
+            autocomplete="off"
+          />
+        </div>
+        <select class="select" id="filtroCategoria" aria-label="Filtrar por categoría">
+          <option value="">Todas las categorías</option>
+        </select>
+        <label class="check">
+          <input type="checkbox" id="soloBajo" /> Solo stock bajo
+        </label>
+      </div>
+      <div class="card-actions">
+        <a class="btn btn-ghost" href="/categorias">
+          <Icon name="layers" size={15} /> Categorías
+        </a>
+        <button class="btn btn-primary" id="nuevoProducto" type="button" data-admin>
+          <Icon name="plus" size={15} /> Nuevo producto
+        </button>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th>Categoría</th>
+              <th class="num">Precio venta</th>
+              <th class="num">Stock</th>
+              <th class="num">Mínimo</th>
+              <th class="actions" data-admin></th>
+            </tr>
+          </thead>
+          <tbody id="tabla">
+            <tr class="loading-row"><td colspan="6">Cargando productos…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal" id="productoModal" aria-hidden="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="productoModalTitle">Nuevo producto</h2>
+          <p class="modal-sub" id="productoModalSub">Agrega un producto al catálogo.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+
+      <form id="productoForm">
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="field">
+              <label class="label" for="codigo">Código de barras</label>
+              <input class="input" id="codigo" maxlength="60" required autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="label" for="categoria">Categoría</label>
+              <select class="select" id="categoria">
+                <option value="">Sin categoría</option>
+              </select>
+            </div>
+            <div class="field span-2">
+              <label class="label" for="nombre">Nombre</label>
+              <input class="input" id="nombre" maxlength="150" required autocomplete="off" />
+            </div>
+            <div class="field span-2">
+              <label class="label" for="descripcion">Descripción</label>
+              <textarea class="textarea" id="descripcion" maxlength="255"></textarea>
+            </div>
+            <div class="field">
+              <label class="label" for="precioCompra">Precio de compra</label>
+              <input class="input" id="precioCompra" type="number" min="0" step="100" required />
+            </div>
+            <div class="field">
+              <label class="label" for="precioVenta">Precio de venta</label>
+              <input class="input" id="precioVenta" type="number" min="1" step="100" required />
+            </div>
+            <div class="field" id="stockField">
+              <label class="label" for="stock">Stock inicial</label>
+              <input class="input" id="stock" type="number" min="0" step="1" value="0" />
+              <span class="hint" id="stockHint">Se registra como entrada inicial.</span>
+            </div>
+            <div class="field">
+              <label class="label" for="stockMinimo">Stock mínimo</label>
+              <input class="input" id="stockMinimo" type="number" min="0" step="1" value="0" />
+              <span class="hint">Alerta cuando el stock llegue a este valor.</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" type="button" data-close-modal>Cancelar</button>
+          <button class="btn btn-primary" type="submit" id="guardarProducto">
+            <Icon name="check" size={15} /> Guardar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    import type { Categoria, Producto } from '../lib/types';
+    import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { escapeHtml } from '../lib/dom';
+    import { money, num } from '../lib/format';
+    import { abrirModal, cerrarModal, inicializarModales } from '../lib/modal';
+    import { aplicarPermisos, esAdmin } from '../lib/permissions';
+    import { toast } from '../lib/toast';
+
+    const usuario = requerirSesion();
+    aplicarPermisos(usuario);
+
+    let productos: Producto[] = [];
+    let categorias: Categoria[] = [];
+    let editando: Producto | null = null;
+
+    const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
+    const buscar = document.getElementById('buscar') as HTMLInputElement;
+    const filtroCategoria = document.getElementById('filtroCategoria') as HTMLSelectElement;
+    const soloBajo = document.getElementById('soloBajo') as HTMLInputElement;
+
+    const form = document.getElementById('productoForm') as HTMLFormElement;
+    const modalTitle = document.getElementById('productoModalTitle') as HTMLElement;
+    const modalSub = document.getElementById('productoModalSub') as HTMLElement;
+    const codigo = document.getElementById('codigo') as HTMLInputElement;
+    const nombre = document.getElementById('nombre') as HTMLInputElement;
+    const descripcion = document.getElementById('descripcion') as HTMLTextAreaElement;
+    const categoria = document.getElementById('categoria') as HTMLSelectElement;
+    const precioCompra = document.getElementById('precioCompra') as HTMLInputElement;
+    const precioVenta = document.getElementById('precioVenta') as HTMLInputElement;
+    const stock = document.getElementById('stock') as HTMLInputElement;
+    const stockMinimo = document.getElementById('stockMinimo') as HTMLInputElement;
+    const stockHint = document.getElementById('stockHint') as HTMLElement;
+    const guardarBtn = document.getElementById('guardarProducto') as HTMLButtonElement;
+
+    function llenarCategorias(): void {
+      const activas = categorias.filter((cat) => cat.activo);
+      categoria.innerHTML =
+        '<option value="">Sin categoría</option>' +
+        activas
+          .map((cat) => `<option value="${cat.id}">${escapeHtml(cat.nombre)}</option>`)
+          .join('');
+
+      filtroCategoria.innerHTML =
+        '<option value="">Todas las categorías</option>' +
+        categorias
+          .map((cat) => `<option value="${cat.id}">${escapeHtml(cat.nombre)}</option>`)
+          .join('');
+    }
+
+    function renderTabla(): void {
+      const termino = buscar.value.trim().toLowerCase();
+      const cat = filtroCategoria.value ? Number(filtroCategoria.value) : null;
+      const filtrados = productos.filter((producto) => {
+        const coincideTexto =
+          termino === '' ||
+          producto.nombre.toLowerCase().includes(termino) ||
+          producto.codigoBarras.toLowerCase().includes(termino);
+        const coincideCategoria = cat === null || producto.categoriaId === cat;
+        const coincideStock = !soloBajo.checked || producto.stockBajo;
+        return coincideTexto && coincideCategoria && coincideStock;
+      });
+
+      if (filtrados.length === 0) {
+        tabla.innerHTML = `
+          <tr>
+            <td colspan="6" class="table-empty">
+              <div class="empty-state">
+                <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-9-5-9 5 9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg></span>
+                <div class="empty-title">No hay productos para mostrar</div>
+                <div class="empty-text">Ajusta los filtros o crea un producto nuevo.</div>
+              </div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      const admin = esAdmin(usuario);
+      tabla.innerHTML = filtrados
+        .map((producto) => {
+          const inicial = producto.nombre.trim().charAt(0).toUpperCase() || '?';
+          const stockClase =
+            producto.stock === 0
+              ? 'badge badge-danger'
+              : producto.stockBajo
+                ? 'badge badge-warn'
+                : 'badge badge-ok';
+          return `
+            <tr>
+              <td>
+                <div class="table-product">
+                  <span class="product-thumb">${escapeHtml(inicial)}</span>
+                  <div>
+                    <div class="cell-title">${escapeHtml(producto.nombre)}</div>
+                    <div class="cell-sub">${escapeHtml(producto.codigoBarras)}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="muted">${escapeHtml(producto.categoriaNombre ?? 'Sin categoría')}</td>
+              <td class="num">${escapeHtml(money(producto.precioVenta))}</td>
+              <td class="num"><span class="${stockClase}">${escapeHtml(num(producto.stock))}</span></td>
+              <td class="num muted">${escapeHtml(num(producto.stockMinimo))}</td>
+              ${
+                admin
+                  ? `<td class="actions">
+                      <button class="btn-icon" type="button" data-editar="${producto.id}" title="Editar">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+                      </button>
+                      <button class="btn-icon danger" type="button" data-eliminar="${producto.id}" title="Desactivar">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                      </button>
+                    </td>`
+                  : ''
+              }
+            </tr>`;
+        })
+        .join('');
+    }
+
+    function abrirNuevo(): void {
+      editando = null;
+      form.reset();
+      codigo.value = '';
+      descripcion.value = '';
+      categoria.value = '';
+      stock.value = '0';
+      stockMinimo.value = '0';
+      stock.disabled = false;
+      stockHint.textContent = 'Se registra como entrada inicial.';
+      modalTitle.textContent = 'Nuevo producto';
+      modalSub.textContent = 'Agrega un producto al catálogo.';
+      abrirModal('productoModal');
+      window.setTimeout(() => codigo.focus(), 80);
+    }
+
+    function abrirEdicion(producto: Producto): void {
+      editando = producto;
+      codigo.value = producto.codigoBarras;
+      nombre.value = producto.nombre;
+      descripcion.value = producto.descripcion ?? '';
+      categoria.value = producto.categoriaId ? String(producto.categoriaId) : '';
+      precioCompra.value = String(producto.precioCompra);
+      precioVenta.value = String(producto.precioVenta);
+      stock.value = String(producto.stock);
+      stock.disabled = true;
+      stockHint.textContent = 'El stock se ajusta desde Inventario.';
+      stockMinimo.value = String(producto.stockMinimo);
+      modalTitle.textContent = 'Editar producto';
+      modalSub.textContent = producto.codigoBarras;
+      abrirModal('productoModal');
+    }
+
+    async function cargar(): Promise<void> {
+      try {
+        const [listaProductos, listaCategorias] = await Promise.all([
+          api<Producto[]>('/productos'),
+          api<Categoria[]>('/categorias'),
+        ]);
+        productos = listaProductos;
+        categorias = listaCategorias;
+        llenarCategorias();
+        renderTabla();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      guardarBtn.disabled = true;
+
+      const body = {
+        codigoBarras: codigo.value.trim(),
+        nombre: nombre.value.trim(),
+        descripcion: descripcion.value.trim() || null,
+        precioCompra: Number(precioCompra.value),
+        precioVenta: Number(precioVenta.value),
+        stock: Number(stock.value),
+        stockMinimo: Number(stockMinimo.value),
+        categoriaId: categoria.value ? Number(categoria.value) : null,
+      };
+
+      try {
+        if (editando) {
+          await api<Producto>(`/productos/${editando.id}`, {
+            method: 'PUT',
+            body: JSON.stringify(body),
+          });
+          toast('Producto actualizado', 'ok');
+        } else {
+          await api<Producto>('/productos', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          });
+          toast('Producto creado', 'ok');
+        }
+        cerrarModal('productoModal');
+        await cargar();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        guardarBtn.disabled = false;
+      }
+    });
+
+    tabla.addEventListener('click', async (event) => {
+      const target = event.target as HTMLElement;
+      const editar = target.closest<HTMLButtonElement>('[data-editar]');
+      if (editar) {
+        const producto = productos.find((p) => p.id === Number(editar.dataset.editar));
+        if (producto) abrirEdicion(producto);
+        return;
+      }
+
+      const eliminar = target.closest<HTMLButtonElement>('[data-eliminar]');
+      if (eliminar) {
+        const producto = productos.find((p) => p.id === Number(eliminar.dataset.eliminar));
+        if (!producto) return;
+        if (!confirm(`¿Desactivar "${producto.nombre}"? Dejará de aparecer en el POS.`)) return;
+        try {
+          await api(`/productos/${producto.id}`, { method: 'DELETE' });
+          toast('Producto desactivado', 'ok');
+          await cargar();
+        } catch (error) {
+          toast(mensajeError(error), 'error');
+        }
+      }
+    });
+
+    document.getElementById('nuevoProducto')?.addEventListener('click', abrirNuevo);
+    buscar.addEventListener('input', renderTabla);
+    filtroCategoria.addEventListener('change', renderTabla);
+    soloBajo.addEventListener('change', renderTabla);
+
+    inicializarModales();
+    void cargar();
+  </script>
+</AppLayout>

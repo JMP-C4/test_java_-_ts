@@ -1,0 +1,355 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Inventario" subtitle="Entradas, salidas y ajustes con trazabilidad" active="inventario">
+  <div class="page">
+    <div class="alert alert-info" data-cajero hidden>
+      <Icon name="info" size={16} />
+      <span>Solo los administradores registran movimientos. Puedes consultar todo el historial.</span>
+    </div>
+
+    <div class="inventory-grid" id="inventoryGrid">
+      <section class="card" id="formCard" data-admin>
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Registrar movimiento</h2>
+            <p class="card-sub">Cada cambio queda firmado con usuario y fecha.</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="movimientoForm" class="stack">
+            <div class="field">
+              <label class="label" for="producto">Producto</label>
+              <select class="select" id="producto" required>
+                <option value="">Selecciona un producto…</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <span class="label">Tipo de movimiento</span>
+              <div class="segmented" id="tipos">
+                <button class="active" type="button" data-tipo="ENTRADA">
+                  <Icon name="plus" size={13} /> Entrada
+                </button>
+                <button type="button" data-tipo="SALIDA">
+                  <Icon name="minus" size={13} /> Salida
+                </button>
+                <button type="button" data-tipo="AJUSTE">
+                  <Icon name="refresh" size={13} /> Ajuste
+                </button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label class="label" for="cantidad" id="cantidadLabel">Cantidad</label>
+                <input class="input" id="cantidad" type="number" min="0" step="1" value="1" required />
+                <span class="hint" id="cantidadHint">Unidades que entran al inventario.</span>
+              </div>
+              <div class="field">
+                <label class="label" for="motivo">Motivo</label>
+                <input class="input" id="motivo" maxlength="255" placeholder="Compra a proveedor…" autocomplete="off" />
+                <span class="hint">Opcional, pero ayuda a auditar.</span>
+              </div>
+            </div>
+
+            <div class="stock-preview" id="stockPreview">
+              <span>Stock actual</span>
+              <strong id="stockActual">—</strong>
+              <span class="arrow"><Icon name="arrowRight" size={15} /></span>
+              <strong class="new" id="stockNuevo">—</strong>
+            </div>
+
+            <button class="btn btn-primary btn-block" id="registrar" type="submit">
+              <Icon name="check" size={15} /> Registrar movimiento
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Movimientos recientes</h2>
+            <p class="card-sub" id="movimientosSub">Últimos 50 movimientos</p>
+          </div>
+          <div class="card-actions">
+            <select class="select" id="filtroProducto" aria-label="Filtrar por producto">
+              <option value="">Todos los productos</option>
+            </select>
+            <select class="select" id="filtroTipo" aria-label="Filtrar por tipo de movimiento">
+              <option value="">Todos los tipos</option>
+              <option value="ENTRADA">Entrada</option>
+              <option value="SALIDA">Salida</option>
+              <option value="AJUSTE">Ajuste</option>
+            </select>
+            <select class="select" id="limite" aria-label="Cantidad de movimientos">
+              <option value="25">25</option>
+              <option value="50" selected>50</option>
+              <option value="100">100</option>
+              <option value="200">200</option>
+            </select>
+            <button class="btn" id="exportarCsv" type="button">Exportar CSV</button>
+          </div>
+        </div>
+        <div class="card-body" style="padding-top: 12px;">
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Producto</th>
+                  <th>Tipo</th>
+                  <th class="num">Cantidad</th>
+                  <th class="num">Stock</th>
+                  <th>Usuario</th>
+                  <th>Motivo</th>
+                </tr>
+              </thead>
+              <tbody id="tabla">
+                <tr class="loading-row"><td colspan="7">Cargando movimientos…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    import type { Movimiento, Producto, TipoMovimiento } from '../lib/types';
+    import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { descargarCsv } from '../lib/csv';
+    import { escapeHtml } from '../lib/dom';
+    import { fechaHora, num, tipoMovimientoLabel } from '../lib/format';
+    import { aplicarPermisos, esAdmin } from '../lib/permissions';
+    import { toast } from '../lib/toast';
+
+    const usuario = requerirSesion();
+    aplicarPermisos(usuario);
+    const admin = esAdmin(usuario);
+
+    let productos: Producto[] = [];
+    let movimientosActuales: Movimiento[] = [];
+    let tipo: TipoMovimiento = 'ENTRADA';
+
+    const grid = document.getElementById('inventoryGrid') as HTMLDivElement;
+    const productoSelect = document.getElementById('producto') as HTMLSelectElement;
+    const filtroProducto = document.getElementById('filtroProducto') as HTMLSelectElement;
+    const filtroTipo = document.getElementById('filtroTipo') as HTMLSelectElement;
+    const limite = document.getElementById('limite') as HTMLSelectElement;
+    const exportarCsvBtn = document.getElementById('exportarCsv') as HTMLButtonElement;
+    const cantidad = document.getElementById('cantidad') as HTMLInputElement;
+    const cantidadLabel = document.getElementById('cantidadLabel') as HTMLElement;
+    const cantidadHint = document.getElementById('cantidadHint') as HTMLElement;
+    const motivo = document.getElementById('motivo') as HTMLInputElement;
+    const stockActual = document.getElementById('stockActual') as HTMLElement;
+    const stockNuevo = document.getElementById('stockNuevo') as HTMLElement;
+    const movimientosSub = document.getElementById('movimientosSub') as HTMLElement;
+    const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
+    const registrarBtn = document.getElementById('registrar') as HTMLButtonElement;
+
+    if (!admin) grid.classList.add('single');
+
+    function productoActual(): Producto | undefined {
+      const id = Number(productoSelect.value);
+      return productos.find((p) => p.id === id);
+    }
+
+    function nuevoStock(producto: Producto): number {
+      const valor = Math.max(0, Number(cantidad.value) || 0);
+      if (tipo === 'ENTRADA') return producto.stock + valor;
+      if (tipo === 'SALIDA') return producto.stock - valor;
+      return valor;
+    }
+
+    function pintarPreview(): void {
+      const producto = productoActual();
+      if (!producto) {
+        stockActual.textContent = '—';
+        stockNuevo.textContent = '—';
+        stockNuevo.style.color = '';
+        return;
+      }
+      const nuevo = nuevoStock(producto);
+      stockActual.textContent = `${num(producto.stock)} uds`;
+      stockNuevo.textContent = `${num(Math.max(nuevo, 0))} uds`;
+      stockNuevo.style.color = nuevo < 0 ? 'var(--danger)' : '';
+    }
+
+    function llenarProductos(): void {
+      const opciones = productos
+        .map((p) => `<option value="${p.id}">${escapeHtml(p.nombre)} · ${escapeHtml(p.codigoBarras)}</option>`)
+        .join('');
+      const seleccionado = productoSelect.value;
+      const filtroSeleccionado = filtroProducto.value;
+      productoSelect.innerHTML = '<option value="">Selecciona un producto…</option>' + opciones;
+      filtroProducto.innerHTML = '<option value="">Todos los productos</option>' + opciones;
+      if (seleccionado) productoSelect.value = seleccionado;
+      if (filtroSeleccionado) filtroProducto.value = filtroSeleccionado;
+    }
+
+    function renderTabla(movimientos: Movimiento[]): void {
+      if (movimientos.length === 0) {
+        tabla.innerHTML = `
+          <tr>
+            <td colspan="7" class="table-empty">
+              <div class="empty-state">
+                <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4 7.5 8 4.5 8-4.5"/><path d="M12 12v9"/></svg></span>
+                <div class="empty-title">Sin movimientos</div>
+                <div class="empty-text">Registra la primera entrada de inventario.</div>
+              </div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tabla.innerHTML = movimientos
+        .map((m) => {
+          const signo = m.tipo === 'ENTRADA' ? '+' : m.tipo === 'SALIDA' ? '−' : '=';
+          const clase = m.tipo.toLowerCase();
+          return `
+            <tr>
+              <td class="nowrap muted">${escapeHtml(fechaHora(m.fecha))}</td>
+              <td>
+                <div class="cell-title">${escapeHtml(m.productoNombre)}</div>
+                <div class="cell-sub">#${m.productoId}</div>
+              </td>
+              <td><span class="movement-badge ${clase}">${escapeHtml(tipoMovimientoLabel[m.tipo] ?? m.tipo)}</span></td>
+              <td class="num movement-qty ${clase}">${signo}${escapeHtml(num(m.cantidad))}</td>
+              <td class="num">
+                <span class="muted">${escapeHtml(num(m.stockAnterior))}</span>
+                <span class="muted"> → </span>
+                <strong>${escapeHtml(num(m.stockNuevo))}</strong>
+              </td>
+              <td class="muted">${escapeHtml(m.usuario)}</td>
+              <td class="muted">${escapeHtml(m.motivo ?? '—')}</td>
+            </tr>`;
+        })
+        .join('');
+    }
+
+    async function cargarProductos(): Promise<void> {
+      productos = await api<Producto[]>('/productos');
+      llenarProductos();
+      pintarPreview();
+    }
+
+    function movimientosFiltrados(): Movimiento[] {
+      const tipoFiltro = filtroTipo.value as TipoMovimiento | '';
+      if (!tipoFiltro) return movimientosActuales;
+      return movimientosActuales.filter((m) => m.tipo === tipoFiltro);
+    }
+
+    async function cargarMovimientos(): Promise<void> {
+      const params = new URLSearchParams({ limite: limite.value });
+      if (filtroProducto.value) params.set('productoId', filtroProducto.value);
+      movimientosSub.textContent = `Últimos ${limite.value} movimientos`;
+      movimientosActuales = await api<Movimiento[]>(`/inventario/movimientos?${params.toString()}`);
+      renderTabla(movimientosFiltrados());
+    }
+
+    async function cargarTodo(): Promise<void> {
+      try {
+        await Promise.all([cargarProductos(), cargarMovimientos()]);
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    document.getElementById('tipos')?.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tipo]');
+      if (!boton) return;
+      tipo = (boton.dataset.tipo as TipoMovimiento) ?? 'ENTRADA';
+      document.querySelectorAll<HTMLElement>('[data-tipo]').forEach((el) => {
+        el.classList.toggle('active', el.dataset.tipo === tipo);
+      });
+      if (tipo === 'AJUSTE') {
+        cantidadLabel.textContent = 'Nuevo stock';
+        cantidadHint.textContent = 'El stock quedará exactamente en este valor.';
+      } else {
+        cantidadLabel.textContent = 'Cantidad';
+        cantidadHint.textContent =
+          tipo === 'ENTRADA'
+            ? 'Unidades que entran al inventario.'
+            : 'Unidades que salen del inventario.';
+      }
+      pintarPreview();
+    });
+
+    productoSelect.addEventListener('change', pintarPreview);
+    cantidad.addEventListener('input', pintarPreview);
+    filtroProducto.addEventListener('change', () => void cargarMovimientos().catch((e) => toast(mensajeError(e), 'error')));
+    filtroTipo.addEventListener('change', () => renderTabla(movimientosFiltrados()));
+    limite.addEventListener('change', () => void cargarMovimientos().catch((e) => toast(mensajeError(e), 'error')));
+    exportarCsvBtn.addEventListener('click', () => {
+      const filtrados = movimientosFiltrados();
+      if (filtrados.length === 0) {
+        toast('No hay movimientos para exportar con los filtros actuales', 'error');
+        return;
+      }
+      const hoy = new Date().toISOString().slice(0, 10);
+      descargarCsv(
+        `inventario-${hoy}.csv`,
+        ['Fecha', 'Producto', 'Tipo', 'Cantidad', 'Stock Anterior', 'Stock Nuevo', 'Usuario', 'Motivo'],
+        filtrados.map((m) => [
+          fechaHora(m.fecha),
+          m.productoNombre,
+          tipoMovimientoLabel[m.tipo] ?? m.tipo,
+          m.cantidad,
+          m.stockAnterior,
+          m.stockNuevo,
+          m.usuario,
+          m.motivo ?? '',
+        ]),
+      );
+      toast(`${filtrados.length} movimiento(s) exportados a CSV`, 'ok');
+    });
+
+    document.getElementById('movimientoForm')?.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const producto = productoActual();
+      if (!producto) {
+        toast('Selecciona un producto', 'error');
+        return;
+      }
+      const valor = Number(cantidad.value);
+      if (!Number.isFinite(valor) || valor < 0 || (tipo !== 'AJUSTE' && valor <= 0)) {
+        toast('Ingresa una cantidad válida', 'error');
+        return;
+      }
+      if (tipo === 'SALIDA' && valor > producto.stock) {
+        toast(`Solo hay ${producto.stock} unidades disponibles`, 'error');
+        return;
+      }
+
+      registrarBtn.disabled = true;
+      try {
+        const movimiento = await api<Movimiento>('/inventario/movimientos', {
+          method: 'POST',
+          body: JSON.stringify({
+            productoId: producto.id,
+            tipo,
+            cantidad: valor,
+            motivo: motivo.value.trim() || null,
+          }),
+        });
+        toast(
+          `${tipoMovimientoLabel[movimiento.tipo]} registrada: ${movimiento.productoNombre}`,
+          'ok',
+        );
+        motivo.value = '';
+        cantidad.value = tipo === 'AJUSTE' ? String(movimiento.stockNuevo) : '1';
+        await Promise.all([cargarProductos(), cargarMovimientos()]);
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        registrarBtn.disabled = false;
+      }
+    });
+
+    void cargarTodo();
+  </script>
+</AppLayout>

@@ -1,0 +1,170 @@
+---
+import '../styles/global.css';
+import Brand from '../components/Brand.astro';
+import Icon from '../components/Icon.astro';
+
+interface Props {
+  title: string;
+  subtitle?: string;
+  active?: string;
+}
+
+const { title, subtitle = '', active = '' } = Astro.props;
+
+const nav = [
+  { key: 'dashboard', href: '/', label: 'Dashboard', icon: 'dashboard', section: 'Operación' },
+  { key: 'pos', href: '/pos', label: 'Punto de venta', icon: 'pos', section: 'Operación' },
+  { key: 'ventas', href: '/ventas', label: 'Ventas', icon: 'receipt', section: 'Operación' },
+  { key: 'caja', href: '/caja', label: 'Caja', icon: 'wallet', section: 'Operación' },
+  { key: 'productos', href: '/productos', label: 'Productos', icon: 'box', section: 'Catálogo' },
+  { key: 'inventario', href: '/inventario', label: 'Inventario', icon: 'package', section: 'Catálogo' },
+  { key: 'categorias', href: '/categorias', label: 'Categorías', icon: 'layers', section: 'Catálogo' },
+  { key: 'usuarios', href: '/usuarios', label: 'Usuarios', icon: 'users', section: 'Administración', admin: true },
+];
+
+const secciones = ['Operación', 'Catálogo', 'Administración'];
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#080b0e" />
+    <meta name="description" content="Mostrador: punto de venta e inventario para tu negocio." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title} · Mostrador</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script is:inline>
+      if (!localStorage.getItem('mostrador_token') && location.pathname !== '/login') {
+        location.replace('/login');
+      }
+    </script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <Brand />
+        <nav class="nav" aria-label="Navegación principal">
+          {
+            secciones.map((seccion) => (
+              <>
+                <span class="nav-section">{seccion}</span>
+                {nav
+                  .filter((item) => item.section === seccion)
+                  .map((item) => (
+                    <a
+                      class:list={['nav-link', { active: active === item.key }]}
+                      href={item.href}
+                      data-admin={item.admin ? true : undefined}
+                    >
+                      <Icon name={item.icon} size={17} />
+                      <span class="nav-label">{item.label}</span>
+                    </a>
+                  ))}
+              </>
+            ))
+          }
+        </nav>
+        <div class="sidebar-footer">
+          <div class="user-card">
+            <div class="avatar" id="sidebarAvatar">··</div>
+            <div class="user-meta">
+              <div class="user-name" id="sidebarName">Cargando…</div>
+              <div class="user-role" id="sidebarRole">—</div>
+            </div>
+            <button class="logout-btn" id="logoutBtn" type="button" title="Cerrar sesión">
+              <Icon name="logout" size={16} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="app-main">
+        <header class="topbar">
+          <div>
+            <div class="eyebrow">Mostrador</div>
+            <h1 class="page-title">{title}</h1>
+            {subtitle && <p class="page-subtitle">{subtitle}</p>}
+          </div>
+          <div class="topbar-side">
+            <span class="date-chip" id="fechaHoy">—</span>
+            <a href="/caja" class="caja-pill" id="cajaPill">
+              <span class="dot"></span>
+              Caja
+            </a>
+          </div>
+        </header>
+
+        <main class="content">
+          <slot />
+        </main>
+      </div>
+    </div>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <script>
+      import type { Caja, UsuarioSesion } from '../lib/types';
+      import { api, actualizarUsuario, cerrarSesion, requerirSesion } from '../lib/api';
+      import { hoyLargo, iniciales } from '../lib/format';
+      import { aplicarPermisos } from '../lib/permissions';
+
+      const usuario = requerirSesion();
+
+      function pintarUsuario(actual: UsuarioSesion): void {
+        const avatar = document.getElementById('sidebarAvatar');
+        const nombre = document.getElementById('sidebarName');
+        const rol = document.getElementById('sidebarRole');
+        if (avatar) avatar.textContent = iniciales(actual.nombre) || '··';
+        if (nombre) nombre.textContent = actual.nombre;
+        if (rol) rol.textContent = actual.rol === 'ADMIN' ? 'Administrador' : 'Cajero';
+      }
+
+      pintarUsuario(usuario);
+      aplicarPermisos(usuario);
+
+      const fecha = document.getElementById('fechaHoy');
+      if (fecha) fecha.textContent = hoyLargo();
+
+      document.getElementById('logoutBtn')?.addEventListener('click', () => {
+        cerrarSesion();
+        window.location.replace('/login');
+      });
+
+      async function sincronizar(): Promise<void> {
+        try {
+          const fresco = await api<UsuarioSesion>('/auth/me');
+          actualizarUsuario(fresco);
+          pintarUsuario(fresco);
+          aplicarPermisos(fresco);
+        } catch {
+          // api() ya redirige si la sesión expiró.
+        }
+
+        try {
+          const caja = await api<Caja | undefined>('/caja/actual');
+          const pill = document.getElementById('cajaPill');
+          if (!pill) return;
+          pill.classList.remove('open', 'closed');
+          if (caja) {
+            pill.classList.add('open');
+            pill.innerHTML = '<span class="dot"></span> Caja abierta';
+          } else {
+            pill.classList.add('closed');
+            pill.innerHTML = '<span class="dot"></span> Caja cerrada';
+          }
+        } catch {
+          // El indicador de caja no debe romper la página.
+        }
+      }
+
+      void sincronizar();
+    </script>
+  </body>
+</html>
