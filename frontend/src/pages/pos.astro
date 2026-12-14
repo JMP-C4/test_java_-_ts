@@ -1,0 +1,914 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Punto de venta" subtitle="Cobra rápido y mantén el stock al día" active="pos">
+  <div class="page">
+    <div class="alert alert-warn" id="cajaAlerta" hidden>
+      <Icon name="alert" size={16} />
+      <span><strong>La caja está cerrada.</strong> Ábrela para poder cobrar.</span>
+      <a class="alert-link" href="/caja">Abrir caja</a>
+    </div>
+
+    <div class="pos-layout">
+      <section class="pos-catalog">
+        <div class="pos-toolbar">
+          <div class="pos-search">
+            <Icon name="barcode" size={20} />
+            <input
+              class="input"
+              id="buscar"
+              type="search"
+              placeholder="Busca por nombre o escanea un código de barras…"
+              autocomplete="off"
+              autofocus
+            />
+            <kbd>F2</kbd>
+          </div>
+          <div class="chip-row" id="categorias">
+            <button class="chip active" data-cat="todos" type="button">Todos</button>
+          </div>
+        </div>
+
+        <div class="product-grid" id="productos">
+          <div class="empty-state pos-empty"><span class="spinner"></span></div>
+        </div>
+      </section>
+
+      <aside class="cart-panel" aria-label="Ticket de venta">
+        <div class="cart-head">
+          <div class="cart-title">
+            <Icon name="cart" size={16} />
+            Ticket
+            <span class="cart-count" id="cartCount">0</span>
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-ghost btn-sm" id="verEspera" type="button" hidden>
+              En espera (<span id="esperaCount">0</span>)
+            </button>
+            <button class="btn btn-ghost btn-sm" id="pausarCarrito" type="button" disabled title="Guardar venta en espera (F8)">
+              Pausar <kbd>F8</kbd>
+            </button>
+            <button class="btn btn-ghost btn-sm" id="limpiarCarrito" type="button">
+              <Icon name="trash" size={13} /> Limpiar
+            </button>
+          </div>
+        </div>
+
+        <div class="cart-list" id="cartList"></div>
+
+        <div class="cart-summary">
+          <div class="summary-row">
+            <span>Subtotal</span>
+            <strong id="subtotal">$ 0</strong>
+          </div>
+          <div class="discount-row">
+            <span>Descuento</span>
+            <input class="input" id="descuento" type="number" min="0" step="100" value="0" />
+          </div>
+          <div class="field" style="margin-top: 8px;">
+            <input
+              class="input"
+              id="notaVenta"
+              type="text"
+              maxlength="255"
+              placeholder="Nota o cliente (opcional)…"
+              autocomplete="off"
+            />
+          </div>
+          <div class="summary-row total">
+            <span>Total</span>
+            <strong id="total">$ 0</strong>
+          </div>
+
+          <div class="pay-methods" id="metodos">
+            <button class="pay-method active" type="button" data-metodo="EFECTIVO">
+              <Icon name="banknote" size={16} /> Efectivo
+            </button>
+            <button class="pay-method" type="button" data-metodo="TARJETA">
+              <Icon name="card" size={16} /> Tarjeta
+            </button>
+            <button class="pay-method" type="button" data-metodo="TRANSFERENCIA">
+              <Icon name="transfer" size={16} /> Transf.
+            </button>
+            <button class="pay-method" type="button" data-metodo="MIXTO">
+              <Icon name="card" size={16} /> Mixto
+            </button>
+          </div>
+
+          <div class="cash-box visible" id="cashBox">
+            <div class="cash-input">
+              <input
+                class="input"
+                id="recibido"
+                type="number"
+                min="0"
+                step="100"
+                inputmode="numeric"
+                placeholder="Monto recibido"
+              />
+            </div>
+            <div class="quick-cash" id="quickCash">
+              <button type="button" data-monto="exacto">Exacto</button>
+              <button type="button" data-monto="10000">10.000</button>
+              <button type="button" data-monto="20000">20.000</button>
+              <button type="button" data-monto="50000">50.000</button>
+              <button type="button" data-monto="100000">100.000</button>
+            </div>
+            <div class="change-row">
+              <span>Cambio</span>
+              <strong id="cambio">$ 0</strong>
+            </div>
+          </div>
+
+          <div class="cash-box" id="mixtoBox">
+            <div class="form-grid">
+              <div class="cash-input">
+                <input
+                  class="input"
+                  id="mixtoEfectivo"
+                  type="number"
+                  min="0"
+                  step="100"
+                  inputmode="numeric"
+                  placeholder="Efectivo"
+                />
+              </div>
+              <div class="cash-input">
+                <input
+                  class="input"
+                  id="mixtoDigital"
+                  type="number"
+                  min="0"
+                  step="100"
+                  inputmode="numeric"
+                  placeholder="Tarjeta / Transf."
+                />
+              </div>
+            </div>
+            <div class="change-row">
+              <span>Cambio</span>
+              <strong id="mixtoCambio">$ 0</strong>
+            </div>
+          </div>
+        </div>
+
+        <button class="charge-btn" id="cobrar" type="button" disabled title="Cobrar venta (F4)">
+          <span>Cobrar <kbd>F4</kbd></span>
+          <span id="cobrarTotal">$ 0</span>
+        </button>
+      </aside>
+    </div>
+  </div>
+
+  <div class="modal" id="esperaModal" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Ventas en espera</h2>
+          <p class="modal-sub">Retoma o descarta un carrito pausado.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div class="modal-body" id="esperaBody"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="ticketModal" aria-hidden="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Venta registrada</h2>
+          <p class="modal-sub" id="ticketSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div class="modal-body" id="ticketBody"></div>
+      <div class="modal-foot">
+        <button class="btn" type="button" id="imprimirTicket">
+          <Icon name="print" size={15} /> Imprimir
+        </button>
+        <button class="btn btn-primary" type="button" data-close-modal>
+          <Icon name="check" size={15} /> Seguir vendiendo
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    import type { Caja, Categoria, MetodoPago, Producto, Venta } from '../lib/types';
+    import { api, mensajeError } from '../lib/api';
+    import { escapeHtml } from '../lib/dom';
+    import { fechaHora, metodoPagoLabel, money, num } from '../lib/format';
+    import { abrirModal, inicializarModales } from '../lib/modal';
+    import { toast } from '../lib/toast';
+
+    interface ItemCarrito {
+      producto: Producto;
+      cantidad: number;
+    }
+
+    interface VentaEnEspera {
+      id: string;
+      etiqueta: string;
+      creadoEn: string;
+      descuento: number;
+      items: { id: number; cantidad: number }[];
+    }
+
+    const CARRITO_KEY = 'mostrador_carrito';
+    const ESPERA_KEY = 'mostrador_carritos_espera';
+
+    let productos: Producto[] = [];
+    let categorias: Categoria[] = [];
+    let carrito: ItemCarrito[] = [];
+    let metodo: MetodoPago = 'EFECTIVO';
+    let filtroCategoria: number | 'todos' = 'todos';
+    let busqueda = '';
+
+    const buscarInput = document.getElementById('buscar') as HTMLInputElement;
+    const productosHost = document.getElementById('productos') as HTMLDivElement;
+    const categoriasHost = document.getElementById('categorias') as HTMLDivElement;
+    const cartList = document.getElementById('cartList') as HTMLDivElement;
+    const cartCount = document.getElementById('cartCount') as HTMLSpanElement;
+    const subtotalEl = document.getElementById('subtotal') as HTMLElement;
+    const totalEl = document.getElementById('total') as HTMLElement;
+    const cobrarTotalEl = document.getElementById('cobrarTotal') as HTMLElement;
+    const descuentoInput = document.getElementById('descuento') as HTMLInputElement;
+    const notaInput = document.getElementById('notaVenta') as HTMLInputElement;
+    const recibidoInput = document.getElementById('recibido') as HTMLInputElement;
+    const cambioEl = document.getElementById('cambio') as HTMLElement;
+    const mixtoBox = document.getElementById('mixtoBox') as HTMLDivElement;
+    const mixtoEfectivoInput = document.getElementById('mixtoEfectivo') as HTMLInputElement;
+    const mixtoDigitalInput = document.getElementById('mixtoDigital') as HTMLInputElement;
+    const mixtoCambioEl = document.getElementById('mixtoCambio') as HTMLElement;
+    const cobrarBtn = document.getElementById('cobrar') as HTMLButtonElement;
+    const pausarBtn = document.getElementById('pausarCarrito') as HTMLButtonElement;
+    const verEsperaBtn = document.getElementById('verEspera') as HTMLButtonElement;
+    const esperaCountEl = document.getElementById('esperaCount') as HTMLSpanElement;
+    const esperaBody = document.getElementById('esperaBody') as HTMLDivElement;
+    const cashBox = document.getElementById('cashBox') as HTMLDivElement;
+    const ticketBody = document.getElementById('ticketBody') as HTMLDivElement;
+    const ticketSub = document.getElementById('ticketSub') as HTMLParagraphElement;
+
+    function guardarCarrito(): void {
+      const plano = carrito.map((item) => ({ id: item.producto.id, cantidad: item.cantidad }));
+      sessionStorage.setItem(CARRITO_KEY, JSON.stringify(plano));
+    }
+
+    function restaurarCarrito(): void {
+      try {
+        const guardado = JSON.parse(sessionStorage.getItem(CARRITO_KEY) ?? '[]') as {
+          id: number;
+          cantidad: number;
+        }[];
+        carrito = guardado
+          .map((item) => {
+            const producto = productos.find((p) => p.id === item.id);
+            if (!producto) return null;
+            return {
+              producto,
+              cantidad: Math.min(Math.max(item.cantidad, 1), producto.stock),
+            };
+          })
+          .filter((item): item is ItemCarrito => item !== null);
+      } catch {
+        carrito = [];
+      }
+    }
+
+    function subtotalCarrito(): number {
+      return carrito.reduce(
+        (acc, item) => acc + Number(item.producto.precioVenta) * item.cantidad,
+        0,
+      );
+    }
+
+    function descuentoActual(subtotal: number): number {
+      const valor = Number(descuentoInput.value);
+      if (!Number.isFinite(valor) || valor <= 0) return 0;
+      return Math.min(valor, subtotal);
+    }
+
+    function totalCarrito(): number {
+      return subtotalCarrito() - descuentoActual(subtotalCarrito());
+    }
+
+    function recibidoActual(): number {
+      const valor = Number(recibidoInput.value);
+      return Number.isFinite(valor) ? valor : 0;
+    }
+
+    function mixtoEfectivoActual(): number {
+      const valor = Number(mixtoEfectivoInput.value);
+      return Number.isFinite(valor) ? valor : 0;
+    }
+
+    function mixtoDigitalActual(): number {
+      const valor = Number(mixtoDigitalInput.value);
+      return Number.isFinite(valor) ? valor : 0;
+    }
+
+    function renderCategorias(): void {
+      categoriasHost.innerHTML =
+        `<button class="chip${filtroCategoria === 'todos' ? ' active' : ''}" type="button" data-cat="todos">Todos</button>` +
+        categorias
+          .map(
+            (cat) =>
+              `<button class="chip${filtroCategoria === cat.id ? ' active' : ''}" type="button" data-cat="${cat.id}">${escapeHtml(cat.nombre)}</button>`,
+          )
+          .join('');
+    }
+
+    function productoDisponible(producto: Producto): number {
+      const enCarrito = carrito.find((item) => item.producto.id === producto.id)?.cantidad ?? 0;
+      return producto.stock - enCarrito;
+    }
+
+    function renderProductos(): void {
+      const termino = busqueda.trim().toLowerCase();
+      const filtrados = productos.filter((producto) => {
+        const coincideCategoria =
+          filtroCategoria === 'todos' || producto.categoriaId === filtroCategoria;
+        const coincideBusqueda =
+          termino === '' ||
+          producto.nombre.toLowerCase().includes(termino) ||
+          producto.codigoBarras.toLowerCase().includes(termino);
+        return coincideCategoria && coincideBusqueda;
+      });
+
+      if (filtrados.length === 0) {
+        productosHost.innerHTML = `
+          <div class="empty-state pos-empty">
+            <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+            <div class="empty-title">Sin resultados</div>
+            <div class="empty-text">Prueba con otro nombre, código o categoría.</div>
+          </div>`;
+        return;
+      }
+
+      productosHost.innerHTML = filtrados
+        .map((producto) => {
+          const disponible = productoDisponible(producto);
+          const agotado = producto.stock <= 0;
+          const bloqueado = disponible <= 0;
+          const clases = ['product-card'];
+          if (producto.stockBajo) clases.push('low');
+          return `
+            <button
+              class="${clases.join(' ')}"
+              type="button"
+              data-producto="${producto.id}"
+              ${bloqueado ? 'disabled' : ''}
+              title="${escapeHtml(producto.nombre)} · ${escapeHtml(money(producto.precioVenta))}"
+            >
+              <span class="product-cat">${escapeHtml(producto.categoriaNombre ?? 'Sin categoría')}</span>
+              <span class="product-name">${escapeHtml(producto.nombre)}</span>
+              <span class="product-bottom">
+                <span class="product-price">${escapeHtml(money(producto.precioVenta))}</span>
+                <span class="product-stock ${agotado ? 'out' : producto.stockBajo ? 'low' : ''}">
+                  ${agotado ? 'Agotado' : `${num(producto.stock)} uds`}
+                </span>
+              </span>
+            </button>`;
+        })
+        .join('');
+    }
+
+    function renderCarrito(): void {
+      if (carrito.length === 0) {
+        cartList.innerHTML = `
+          <div class="cart-empty">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h2l2.6 12.2a2 2 0 0 0 2 1.8h8.8a2 2 0 0 0 2-1.6L21 7H5"/></svg>
+            <strong>El ticket está vacío</strong>
+            <span>Haz clic en un producto para agregarlo.</span>
+          </div>`;
+      } else {
+        cartList.innerHTML = carrito
+          .map(
+            (item) => `
+            <div class="cart-item" data-id="${item.producto.id}">
+              <div class="cart-item-main">
+                <div class="cart-item-name">${escapeHtml(item.producto.nombre)}</div>
+                <div class="cart-item-price">${escapeHtml(money(item.producto.precioVenta))} c/u</div>
+              </div>
+              <div class="qty-control">
+                <button class="qty-btn" type="button" data-accion="menos" data-id="${item.producto.id}" aria-label="Quitar uno">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>
+                </button>
+                <span class="qty-value">${item.cantidad}</span>
+                <button class="qty-btn" type="button" data-accion="mas" data-id="${item.producto.id}" aria-label="Agregar uno" ${item.cantidad >= item.producto.stock ? 'disabled' : ''}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </button>
+              </div>
+              <span class="cart-line-total">${escapeHtml(money(Number(item.producto.precioVenta) * item.cantidad))}</span>
+              <button class="cart-remove" type="button" data-accion="quitar" data-id="${item.producto.id}" aria-label="Quitar del ticket">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>`,
+          )
+          .join('');
+      }
+
+      const unidades = carrito.reduce((acc, item) => acc + item.cantidad, 0);
+      cartCount.textContent = String(unidades);
+
+      const subtotal = subtotalCarrito();
+      const total = totalCarrito();
+      subtotalEl.textContent = money(subtotal);
+      totalEl.textContent = money(total);
+      cobrarTotalEl.textContent = money(total);
+
+      const recibido = recibidoActual();
+      const cambio = metodo === 'EFECTIVO' ? Math.max(recibido - total, 0) : 0;
+      cambioEl.textContent = money(cambio);
+
+      const mixtoEfec = mixtoEfectivoActual();
+      const mixtoDig = mixtoDigitalActual();
+      const mixtoCambio =
+        metodo === 'MIXTO' ? Math.max(mixtoEfec + mixtoDig - total, 0) : 0;
+      mixtoCambioEl.textContent = money(mixtoCambio);
+
+      const bloqueadoEfectivo = metodo === 'EFECTIVO' && recibido > 0 && recibido < total;
+      const bloqueadoMixto =
+        metodo === 'MIXTO' &&
+        (mixtoEfec <= 0 || mixtoDig <= 0 || mixtoDig > total || mixtoEfec + mixtoDig < total);
+      const bloqueado = carrito.length === 0 || bloqueadoEfectivo || bloqueadoMixto;
+      cobrarBtn.disabled = bloqueado;
+      pausarBtn.disabled = carrito.length === 0;
+
+      guardarCarrito();
+    }
+
+    function leerEspera(): VentaEnEspera[] {
+      try {
+        const raw = JSON.parse(localStorage.getItem(ESPERA_KEY) ?? '[]');
+        return Array.isArray(raw) ? (raw as VentaEnEspera[]) : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function guardarEspera(lista: VentaEnEspera[]): void {
+      localStorage.setItem(ESPERA_KEY, JSON.stringify(lista));
+      actualizarBotonEspera();
+    }
+
+    function actualizarBotonEspera(): void {
+      const lista = leerEspera();
+      esperaCountEl.textContent = String(lista.length);
+      verEsperaBtn.hidden = lista.length === 0;
+    }
+
+    function pausarVentaActual(): void {
+      if (carrito.length === 0) return;
+      const hora = new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
+      const entrada = prompt('Nombre o nota para identificar esta venta (opcional):', `Cliente ${hora}`);
+      if (entrada === null) return;
+
+      const etiqueta = entrada.trim() || `Cliente ${hora}`;
+      const lista = leerEspera();
+      lista.unshift({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        etiqueta,
+        creadoEn: hora,
+        descuento: descuentoActual(subtotalCarrito()),
+        items: carrito.map((item) => ({ id: item.producto.id, cantidad: item.cantidad })),
+      });
+      guardarEspera(lista);
+
+      carrito = [];
+      descuentoInput.value = '0';
+      recibidoInput.value = '';
+      renderCarrito();
+      renderProductos();
+      toast(`Venta "${etiqueta}" puesta en espera`, 'ok');
+    }
+
+    function renderListaEspera(): void {
+      const lista = leerEspera();
+      if (lista.length === 0) {
+        esperaBody.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-title">Sin ventas en espera</div>
+            <div class="empty-text">Usa "Pausar" en el ticket para guardar un carrito.</div>
+          </div>`;
+        return;
+      }
+
+      esperaBody.innerHTML = lista
+        .map((venta) => {
+          const unidades = venta.items.reduce((acc, item) => acc + item.cantidad, 0);
+          const totalEstimado = venta.items.reduce((acc, item) => {
+            const producto = productos.find((p) => p.id === item.id);
+            return acc + (producto ? Number(producto.precioVenta) * item.cantidad : 0);
+          }, 0);
+          return `
+            <div class="cart-item" style="padding: 10px 0;">
+              <div class="cart-item-main">
+                <div class="cart-item-name">${escapeHtml(venta.etiqueta)}</div>
+                <div class="cart-item-price">${unidades} uds · ${escapeHtml(venta.creadoEn)} · ${escapeHtml(money(Math.max(totalEstimado - venta.descuento, 0)))}</div>
+              </div>
+              <div class="row-actions">
+                <button class="btn btn-primary btn-sm" type="button" data-retomar="${escapeHtml(venta.id)}">Retomar</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-descartar="${escapeHtml(venta.id)}">Quitar</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
+
+    function retomarVenta(id: string): void {
+      const lista = leerEspera();
+      const seleccionada = lista.find((v) => v.id === id);
+      if (!seleccionada) return;
+
+      if (carrito.length > 0 && !confirm('El ticket actual tiene productos. ¿Reemplazarlo por la venta en espera?')) {
+        return;
+      }
+
+      const restaurado: ItemCarrito[] = [];
+      let ajustados = 0;
+      for (const item of seleccionada.items) {
+        const producto = productos.find((p) => p.id === item.id);
+        if (!producto || producto.stock <= 0) {
+          ajustados += 1;
+          continue;
+        }
+        const cantidad = Math.min(Math.max(item.cantidad, 1), producto.stock);
+        if (cantidad < item.cantidad) ajustados += 1;
+        restaurado.push({ producto, cantidad });
+      }
+
+      carrito = restaurado;
+      descuentoInput.value = String(seleccionada.descuento || 0);
+      recibidoInput.value = '';
+      guardarEspera(lista.filter((v) => v.id !== id));
+      document.getElementById('esperaModal')?.classList.remove('open');
+      document.getElementById('esperaModal')?.setAttribute('aria-hidden', 'true');
+      renderCarrito();
+      renderProductos();
+      toast(
+        ajustados > 0
+          ? `Venta "${seleccionada.etiqueta}" retomada (algunos ítems ajustados por stock)`
+          : `Venta "${seleccionada.etiqueta}" retomada`,
+        'ok',
+      );
+    }
+
+    function agregarProducto(producto: Producto): void {
+      const existente = carrito.find((item) => item.producto.id === producto.id);
+      if (existente) {
+        if (existente.cantidad >= producto.stock) {
+          toast(`No hay más stock de ${producto.nombre}`, 'error');
+          return;
+        }
+        existente.cantidad += 1;
+      } else {
+        if (producto.stock <= 0) {
+          toast(`${producto.nombre} está agotado`, 'error');
+          return;
+        }
+        carrito.push({ producto, cantidad: 1 });
+      }
+      renderCarrito();
+      renderProductos();
+    }
+
+    function cambiarCantidad(id: number, delta: number): void {
+      const item = carrito.find((linea) => linea.producto.id === id);
+      if (!item) return;
+      const nueva = item.cantidad + delta;
+      if (nueva <= 0) {
+        carrito = carrito.filter((linea) => linea.producto.id !== id);
+      } else if (nueva > item.producto.stock) {
+        toast(`Solo hay ${item.producto.stock} unidades disponibles`, 'error');
+        return;
+      } else {
+        item.cantidad = nueva;
+      }
+      renderCarrito();
+      renderProductos();
+    }
+
+    function quitarProducto(id: number): void {
+      carrito = carrito.filter((item) => item.producto.id !== id);
+      renderCarrito();
+      renderProductos();
+    }
+
+    function ticketHtml(venta: Venta): string {
+      const lineas = venta.detalles
+        .map(
+          (detalle) => `
+          <div class="ticket-line">
+            <span class="ticket-name">${detalle.cantidad} × ${escapeHtml(detalle.nombreProducto)}</span>
+            <span>${escapeHtml(money(detalle.subtotal))}</span>
+          </div>`,
+        )
+        .join('');
+
+      return `
+        <div class="ticket" id="ticketPrint">
+          <div class="ticket-head">
+            <div class="ticket-brand">MOSTRADOR</div>
+            <div class="ticket-meta">NIT 901.234.567-8 · Calle 10 # 5-23</div>
+            <div class="ticket-meta">Tel. 601 555 0123 · Cúcuta</div>
+          </div>
+          <div class="ticket-divider"></div>
+          <div class="ticket-row"><span>${escapeHtml(venta.numero)}</span><span>${escapeHtml(fechaHora(venta.fecha))}</span></div>
+          <div class="ticket-row"><span>Cajero</span><span>${escapeHtml(venta.cajero)}</span></div>
+          ${venta.nota ? `<div class="ticket-row"><span>Nota</span><span>${escapeHtml(venta.nota)}</span></div>` : ''}
+          <div class="ticket-divider"></div>
+          <div class="ticket-items">${lineas}</div>
+          <div class="ticket-divider"></div>
+          <div class="ticket-totals">
+            <div class="ticket-row"><span>Subtotal</span><span>${escapeHtml(money(venta.subtotal))}</span></div>
+            ${venta.descuento > 0 ? `<div class="ticket-row"><span>Descuento</span><span>-${escapeHtml(money(venta.descuento))}</span></div>` : ''}
+            <div class="ticket-total"><span>TOTAL</span><span>${escapeHtml(money(venta.total))}</span></div>
+            <div class="ticket-row"><span>${escapeHtml(metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago)}</span><span>${escapeHtml(money(venta.montoRecibido))}</span></div>
+            ${
+              venta.metodoPago === 'MIXTO'
+                ? `<div class="ticket-row"><span>· Efectivo</span><span>${escapeHtml(money(venta.montoEfectivo ?? 0))}</span></div>
+                   <div class="ticket-row"><span>· Digital</span><span>${escapeHtml(money(venta.montoDigital ?? 0))}</span></div>`
+                : ''
+            }
+            ${venta.cambio > 0 ? `<div class="ticket-row"><span>Cambio</span><span>${escapeHtml(money(venta.cambio))}</span></div>` : ''}
+          </div>
+          <div class="ticket-foot">¡Gracias por tu compra!<br />Conserva este comprobante.</div>
+        </div>`;
+    }
+
+    function mostrarTicket(venta: Venta): void {
+      ticketSub.textContent = `${venta.numero} · ${metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago}`;
+      ticketBody.innerHTML = ticketHtml(venta);
+      abrirModal('ticketModal');
+    }
+
+    async function cargarCaja(): Promise<void> {
+      try {
+        const caja = await api<Caja | undefined>('/caja/actual');
+        const alerta = document.getElementById('cajaAlerta');
+        if (alerta) alerta.hidden = Boolean(caja);
+      } catch {
+        // El aviso no bloquea la venta.
+      }
+    }
+
+    async function cargarDatos(): Promise<void> {
+      try {
+        const [listaProductos, listaCategorias] = await Promise.all([
+          api<Producto[]>('/productos'),
+          api<Categoria[]>('/categorias/activas'),
+        ]);
+        productos = listaProductos;
+        categorias = listaCategorias;
+        restaurarCarrito();
+        renderCategorias();
+        renderProductos();
+        renderCarrito();
+        void cargarCaja();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    async function cobrar(): Promise<void> {
+      if (carrito.length === 0) return;
+
+      const subtotal = subtotalCarrito();
+      const descuento = descuentoActual(subtotal);
+      const total = subtotal - descuento;
+      const recibido = recibidoActual();
+      const mixtoEfec = mixtoEfectivoActual();
+      const mixtoDig = mixtoDigitalActual();
+
+      if (metodo === 'EFECTIVO' && recibido < total) {
+        toast('El monto recibido es menor al total', 'error');
+        recibidoInput.focus();
+        return;
+      }
+
+      if (metodo === 'MIXTO') {
+        if (mixtoEfec <= 0 || mixtoDig <= 0) {
+          toast('Ingresa montos mayores a cero en efectivo y medio digital', 'error');
+          mixtoEfectivoInput.focus();
+          return;
+        }
+        if (mixtoDig > total) {
+          toast('El monto digital no puede superar el total', 'error');
+          mixtoDigitalInput.focus();
+          return;
+        }
+        if (mixtoEfec + mixtoDig < total) {
+          toast('La suma de efectivo y pago digital es menor al total', 'error');
+          mixtoEfectivoInput.focus();
+          return;
+        }
+      }
+
+      cobrarBtn.disabled = true;
+      const textoOriginal = cobrarBtn.querySelector('span')?.textContent ?? 'Cobrar';
+      const primerSpan = cobrarBtn.querySelector('span');
+      if (primerSpan) primerSpan.textContent = 'Procesando…';
+
+      try {
+        const payload =
+          metodo === 'MIXTO'
+            ? {
+                items: carrito.map((item) => ({
+                  productoId: item.producto.id,
+                  cantidad: item.cantidad,
+                })),
+                metodoPago: metodo,
+                descuento,
+                montoEfectivo: mixtoEfec,
+                montoDigital: mixtoDig,
+                nota: notaInput.value.trim() || null,
+              }
+            : {
+                items: carrito.map((item) => ({
+                  productoId: item.producto.id,
+                  cantidad: item.cantidad,
+                })),
+                metodoPago: metodo,
+                descuento,
+                montoRecibido: metodo === 'EFECTIVO' ? recibido : total,
+                nota: notaInput.value.trim() || null,
+              };
+
+        const venta = await api<Venta>('/ventas', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+
+        carrito = [];
+        sessionStorage.removeItem(CARRITO_KEY);
+        descuentoInput.value = '0';
+        notaInput.value = '';
+        recibidoInput.value = '';
+        mixtoEfectivoInput.value = '';
+        mixtoDigitalInput.value = '';
+        mostrarTicket(venta);
+        await cargarDatos();
+        toast(`Venta ${venta.numero} registrada`, 'ok');
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        if (primerSpan) primerSpan.textContent = textoOriginal;
+        renderCarrito();
+      }
+    }
+
+    // Eventos
+    buscarInput.addEventListener('input', () => {
+      busqueda = buscarInput.value;
+      renderProductos();
+    });
+
+    buscarInput.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const termino = buscarInput.value.trim().toLowerCase();
+      if (!termino) return;
+
+      const exacto = productos.find(
+        (producto) => producto.codigoBarras.toLowerCase() === termino,
+      );
+      if (exacto) {
+        agregarProducto(exacto);
+        buscarInput.value = '';
+        busqueda = '';
+        renderProductos();
+        return;
+      }
+
+      const filtrados = productos.filter(
+        (producto) =>
+          producto.nombre.toLowerCase().includes(termino) ||
+          producto.codigoBarras.toLowerCase().includes(termino),
+      );
+      if (filtrados.length === 1) {
+        agregarProducto(filtrados[0]);
+        buscarInput.value = '';
+        busqueda = '';
+        renderProductos();
+      }
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'F2') {
+        event.preventDefault();
+        buscarInput.focus();
+        buscarInput.select();
+        return;
+      }
+      if (event.key === 'F4') {
+        event.preventDefault();
+        if (!cobrarBtn.disabled) void cobrar();
+        return;
+      }
+      if (event.key === 'F8') {
+        event.preventDefault();
+        if (!pausarBtn.disabled) pausarVentaActual();
+        return;
+      }
+      if (event.key === 'Escape' && document.activeElement === buscarInput && buscarInput.value) {
+        buscarInput.value = '';
+        busqueda = '';
+        renderProductos();
+      }
+    });
+
+    categoriasHost.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-cat]');
+      if (!boton) return;
+      const valor = boton.dataset.cat ?? 'todos';
+      filtroCategoria = valor === 'todos' ? 'todos' : Number(valor);
+      renderCategorias();
+      renderProductos();
+    });
+
+    productosHost.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-producto]');
+      if (!boton || boton.disabled) return;
+      const id = Number(boton.dataset.producto);
+      const producto = productos.find((p) => p.id === id);
+      if (producto) agregarProducto(producto);
+    });
+
+    cartList.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-accion]');
+      if (!boton) return;
+      const id = Number(boton.dataset.id);
+      const accion = boton.dataset.accion;
+      if (accion === 'mas') cambiarCantidad(id, 1);
+      if (accion === 'menos') cambiarCantidad(id, -1);
+      if (accion === 'quitar') quitarProducto(id);
+    });
+
+    document.getElementById('limpiarCarrito')?.addEventListener('click', () => {
+      if (carrito.length === 0) return;
+      if (!confirm('¿Vaciar el ticket actual?')) return;
+      carrito = [];
+      renderCarrito();
+      renderProductos();
+    });
+
+    descuentoInput.addEventListener('input', renderCarrito);
+    recibidoInput.addEventListener('input', renderCarrito);
+    mixtoEfectivoInput.addEventListener('input', renderCarrito);
+    mixtoDigitalInput.addEventListener('input', renderCarrito);
+
+    document.getElementById('quickCash')?.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-monto]');
+      if (!boton) return;
+      const monto = boton.dataset.monto;
+      recibidoInput.value = monto === 'exacto' ? String(totalCarrito()) : (monto ?? '');
+      renderCarrito();
+    });
+
+    document.getElementById('metodos')?.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-metodo]');
+      if (!boton) return;
+      metodo = (boton.dataset.metodo as MetodoPago) ?? 'EFECTIVO';
+      document.querySelectorAll<HTMLElement>('[data-metodo]').forEach((el) => {
+        el.classList.toggle('active', el.dataset.metodo === metodo);
+      });
+      cashBox.classList.toggle('visible', metodo === 'EFECTIVO');
+      mixtoBox.classList.toggle('visible', metodo === 'MIXTO');
+      renderCarrito();
+    });
+
+    cobrarBtn.addEventListener('click', () => void cobrar());
+    pausarBtn.addEventListener('click', pausarVentaActual);
+    verEsperaBtn.addEventListener('click', () => {
+      renderListaEspera();
+      abrirModal('esperaModal');
+    });
+    esperaBody.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const retomarBtn = target.closest<HTMLButtonElement>('[data-retomar]');
+      if (retomarBtn?.dataset.retomar) {
+        retomarVenta(retomarBtn.dataset.retomar);
+        return;
+      }
+      const descartarBtn = target.closest<HTMLButtonElement>('[data-descartar]');
+      if (descartarBtn?.dataset.descartar) {
+        const id = descartarBtn.dataset.descartar;
+        guardarEspera(leerEspera().filter((v) => v.id !== id));
+        renderListaEspera();
+      }
+    });
+    document.getElementById('imprimirTicket')?.addEventListener('click', () => window.print());
+
+    actualizarBotonEspera();
+    inicializarModales();
+    void cargarDatos();
+  </script>
+</AppLayout>

@@ -1,0 +1,374 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Ventas" subtitle="Historial de tickets, reimpresión y anulaciones" active="ventas">
+  <div class="page">
+    <div class="page-actions">
+      <div class="toolbar">
+        <div class="search-box">
+          <Icon name="search" size={16} />
+          <input
+            class="input"
+            id="buscar"
+            type="search"
+            placeholder="Buscar por número o cajero…"
+            autocomplete="off"
+          />
+        </div>
+        <select class="select" id="filtroEstado" aria-label="Filtrar por estado">
+          <option value="">Todas</option>
+          <option value="COMPLETADA">Completadas</option>
+          <option value="ANULADA">Anuladas</option>
+        </select>
+        <select class="select" id="filtroMetodo" aria-label="Filtrar por método de pago">
+          <option value="">Todos los métodos</option>
+          <option value="EFECTIVO">Efectivo</option>
+          <option value="TARJETA">Tarjeta</option>
+          <option value="TRANSFERENCIA">Transferencia</option>
+          <option value="MIXTO">Mixto</option>
+        </select>
+        <input class="input" id="fechaDesde" type="date" aria-label="Desde fecha" title="Desde fecha" />
+        <input class="input" id="fechaHasta" type="date" aria-label="Hasta fecha" title="Hasta fecha" />
+        <select class="select" id="limite" aria-label="Cantidad de ventas">
+          <option value="25">25</option>
+          <option value="50" selected>50</option>
+          <option value="100">100</option>
+          <option value="200">200</option>
+        </select>
+      </div>
+      <div class="row-actions">
+        <button class="btn" id="exportarCsv" type="button">
+          Exportar CSV
+        </button>
+        <a class="btn btn-primary" href="/pos">
+          <Icon name="pos" size={15} /> Nueva venta
+        </a>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Número</th>
+              <th>Fecha</th>
+              <th>Cajero</th>
+              <th>Método</th>
+              <th class="num">Ítems</th>
+              <th class="num">Total</th>
+              <th>Estado</th>
+              <th class="actions"></th>
+            </tr>
+          </thead>
+          <tbody id="tabla">
+            <tr class="loading-row"><td colspan="8">Cargando ventas…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal" id="ventaModal" aria-hidden="true">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Detalle de venta</h2>
+          <p class="modal-sub" id="ventaSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div class="modal-body" id="ventaDetalle"></div>
+      <div class="modal-foot">
+        <button class="btn btn-danger" id="anularVenta" type="button" data-admin hidden>
+          <Icon name="trash" size={15} /> Anular
+        </button>
+        <button class="btn" id="imprimirTicket" type="button">
+          <Icon name="print" size={15} /> Imprimir
+        </button>
+        <button class="btn btn-primary" type="button" data-close-modal>Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="anularModal" aria-hidden="true">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title">Anular venta</h2>
+          <p class="modal-sub" id="anularSub">—</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-warn">
+          <Icon name="alert" size={16} />
+          <span>El stock de los productos se devolverá al inventario. Esta acción no se puede deshacer.</span>
+        </div>
+        <div class="field" style="margin-top: 14px;">
+          <label class="label" for="motivoAnulacion">Motivo</label>
+          <textarea class="textarea" id="motivoAnulacion" maxlength="255" placeholder="Error de cobro, devolución del cliente…"></textarea>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" type="button" data-close-modal>Cancelar</button>
+        <button class="btn btn-danger" id="confirmarAnulacion" type="button">
+          <Icon name="trash" size={15} /> Anular venta
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    import type { EstadoVenta, MetodoPago, Venta, VentaResumen } from '../lib/types';
+    import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { descargarCsv } from '../lib/csv';
+    import { escapeHtml } from '../lib/dom';
+    import { fechaHora, metodoPagoLabel, money, num } from '../lib/format';
+    import { abrirModal, cerrarModal, inicializarModales } from '../lib/modal';
+    import { aplicarPermisos, esAdmin } from '../lib/permissions';
+    import { toast } from '../lib/toast';
+
+    const usuario = requerirSesion();
+    aplicarPermisos(usuario);
+    const admin = esAdmin(usuario);
+
+    let ventas: VentaResumen[] = [];
+    let ventaActual: Venta | null = null;
+
+    const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
+    const buscar = document.getElementById('buscar') as HTMLInputElement;
+    const filtroEstado = document.getElementById('filtroEstado') as HTMLSelectElement;
+    const filtroMetodo = document.getElementById('filtroMetodo') as HTMLSelectElement;
+    const fechaDesde = document.getElementById('fechaDesde') as HTMLInputElement;
+    const fechaHasta = document.getElementById('fechaHasta') as HTMLInputElement;
+    const limite = document.getElementById('limite') as HTMLSelectElement;
+    const exportarCsvBtn = document.getElementById('exportarCsv') as HTMLButtonElement;
+    const ventaSub = document.getElementById('ventaSub') as HTMLElement;
+    const ventaDetalle = document.getElementById('ventaDetalle') as HTMLDivElement;
+    const anularBtn = document.getElementById('anularVenta') as HTMLButtonElement;
+    const anularSub = document.getElementById('anularSub') as HTMLElement;
+    const motivoAnulacion = document.getElementById('motivoAnulacion') as HTMLTextAreaElement;
+    const confirmarBtn = document.getElementById('confirmarAnulacion') as HTMLButtonElement;
+
+    function ventasFiltradas(): VentaResumen[] {
+      const termino = buscar.value.trim().toLowerCase();
+      const estado = filtroEstado.value as EstadoVenta | '';
+      const metodo = filtroMetodo.value as MetodoPago | '';
+      const desde = fechaDesde.value ? new Date(`${fechaDesde.value}T00:00:00`).getTime() : null;
+      const hasta = fechaHasta.value ? new Date(`${fechaHasta.value}T23:59:59.999`).getTime() : null;
+
+      return ventas.filter((venta) => {
+        const coincideTexto =
+          termino === '' ||
+          venta.numero.toLowerCase().includes(termino) ||
+          venta.cajero.toLowerCase().includes(termino);
+        const coincideEstado = estado === '' || venta.estado === estado;
+        const coincideMetodo = metodo === '' || venta.metodoPago === metodo;
+        const fechaMs = new Date(venta.fecha).getTime();
+        const coincideDesde = desde === null || fechaMs >= desde;
+        const coincideHasta = hasta === null || fechaMs <= hasta;
+        return coincideTexto && coincideEstado && coincideMetodo && coincideDesde && coincideHasta;
+      });
+    }
+
+    function renderTabla(): void {
+      const filtradas = ventasFiltradas();
+
+      if (filtradas.length === 0) {
+        tabla.innerHTML = `
+          <tr>
+            <td colspan="8" class="table-empty">
+              <div class="empty-state">
+                <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2V2Z"/><path d="M9 7h6"/><path d="M9 11h6"/><path d="M9 15h4"/></svg></span>
+                <div class="empty-title">No hay ventas</div>
+                <div class="empty-text">Las ventas cobradas en el POS aparecerán aquí.</div>
+              </div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tabla.innerHTML = filtradas
+        .map(
+          (venta) => `
+          <tr data-ver="${venta.id}" class="row-click">
+            <td class="mono">${escapeHtml(venta.numero)}</td>
+            <td class="nowrap muted">${escapeHtml(fechaHora(venta.fecha))}</td>
+            <td>${escapeHtml(venta.cajero)}</td>
+            <td class="muted">${escapeHtml(metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago)}</td>
+            <td class="num muted">${escapeHtml(num(venta.cantidadItems))}</td>
+            <td class="num"><strong>${escapeHtml(money(venta.total))}</strong></td>
+            <td>
+              <span class="badge ${venta.estado === 'COMPLETADA' ? 'badge-ok' : 'badge-danger'}">
+                ${venta.estado === 'COMPLETADA' ? 'Completada' : 'Anulada'}
+              </span>
+            </td>
+            <td class="actions">
+              <button class="btn-icon" type="button" data-ver="${venta.id}" title="Ver detalle">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </td>
+          </tr>`,
+        )
+        .join('');
+    }
+
+    function ticketHtml(venta: Venta): string {
+      const lineas = venta.detalles
+        .map(
+          (detalle) => `
+          <div class="ticket-line">
+            <span class="ticket-name">${detalle.cantidad} × ${escapeHtml(detalle.nombreProducto)}</span>
+            <span>${escapeHtml(money(detalle.subtotal))}</span>
+          </div>`,
+        )
+        .join('');
+
+      const anulada =
+        venta.estado === 'ANULADA'
+          ? `<div class="ticket-annulled">ANULADA</div>
+             <div class="ticket-meta" style="text-align:center; margin-top:4px;">
+               ${escapeHtml(venta.usuarioAnulacion ?? '')} · ${escapeHtml(fechaHora(venta.fechaAnulacion))}
+             </div>`
+          : '';
+
+      return `
+        <div class="ticket" id="ticketPrint">
+          <div class="ticket-head">
+            <div class="ticket-brand">MOSTRADOR</div>
+            <div class="ticket-meta">NIT 901.234.567-8 · Calle 10 # 5-23</div>
+            <div class="ticket-meta">Tel. 601 555 0123 · Cúcuta</div>
+          </div>
+          ${anulada}
+          <div class="ticket-divider"></div>
+          <div class="ticket-row"><span>${escapeHtml(venta.numero)}</span><span>${escapeHtml(fechaHora(venta.fecha))}</span></div>
+          <div class="ticket-row"><span>Cajero</span><span>${escapeHtml(venta.cajero)}</span></div>
+          <div class="ticket-divider"></div>
+          <div class="ticket-items">${lineas}</div>
+          <div class="ticket-divider"></div>
+          <div class="ticket-totals">
+            <div class="ticket-row"><span>Subtotal</span><span>${escapeHtml(money(venta.subtotal))}</span></div>
+            ${venta.descuento > 0 ? `<div class="ticket-row"><span>Descuento</span><span>-${escapeHtml(money(venta.descuento))}</span></div>` : ''}
+            <div class="ticket-total"><span>TOTAL</span><span>${escapeHtml(money(venta.total))}</span></div>
+            <div class="ticket-row"><span>${escapeHtml(metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago)}</span><span>${escapeHtml(money(venta.montoRecibido))}</span></div>
+            ${venta.cambio > 0 ? `<div class="ticket-row"><span>Cambio</span><span>${escapeHtml(money(venta.cambio))}</span></div>` : ''}
+          </div>
+          <div class="ticket-foot">¡Gracias por tu compra!<br />Conserva este comprobante.</div>
+        </div>`;
+    }
+
+    function renderDetalle(venta: Venta): void {
+      ventaActual = venta;
+      ventaSub.textContent = `${venta.numero} · ${metodoPagoLabel[venta.metodoPago] ?? venta.metodoPago}`;
+
+      const anulacion =
+        venta.estado === 'ANULADA'
+          ? `<div class="alert alert-danger" style="margin-top: 16px;">
+               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+               <span>
+                 <strong>Venta anulada</strong> por ${escapeHtml(venta.usuarioAnulacion ?? '—')}
+                 el ${escapeHtml(fechaHora(venta.fechaAnulacion))}.
+                 ${venta.motivoAnulacion ? `<br />Motivo: ${escapeHtml(venta.motivoAnulacion)}` : ''}
+               </span>
+             </div>`
+          : '';
+
+      ventaDetalle.innerHTML = ticketHtml(venta) + anulacion;
+      anularBtn.hidden = !admin || venta.estado !== 'COMPLETADA';
+      abrirModal('ventaModal');
+    }
+
+    async function verVenta(id: number): Promise<void> {
+      try {
+        const venta = await api<Venta>(`/ventas/${id}`);
+        renderDetalle(venta);
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    async function cargar(): Promise<void> {
+      try {
+        ventas = await api<VentaResumen[]>(`/ventas?limite=${limite.value}`);
+        renderTabla();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    tabla.addEventListener('click', (event) => {
+      const boton = (event.target as HTMLElement).closest<HTMLElement>('[data-ver]');
+      if (!boton) return;
+      const id = Number(boton.dataset.ver);
+      if (id) void verVenta(id);
+    });
+
+    buscar.addEventListener('input', renderTabla);
+    filtroEstado.addEventListener('change', renderTabla);
+    filtroMetodo.addEventListener('change', renderTabla);
+    fechaDesde.addEventListener('change', renderTabla);
+    fechaHasta.addEventListener('change', renderTabla);
+    limite.addEventListener('change', () => void cargar());
+    exportarCsvBtn.addEventListener('click', () => {
+      const filtradas = ventasFiltradas();
+      if (filtradas.length === 0) {
+        toast('No hay ventas para exportar con los filtros actuales', 'error');
+        return;
+      }
+      const hoy = new Date().toISOString().slice(0, 10);
+      descargarCsv(
+        `ventas-${hoy}.csv`,
+        ['Número', 'Fecha', 'Cajero', 'Método', 'Ítems', 'Total', 'Estado'],
+        filtradas.map((v) => [
+          v.numero,
+          fechaHora(v.fecha),
+          v.cajero,
+          metodoPagoLabel[v.metodoPago] ?? v.metodoPago,
+          v.cantidadItems,
+          v.total,
+          v.estado,
+        ]),
+      );
+      toast(`${filtradas.length} venta(s) exportadas a CSV`, 'ok');
+    });
+
+    document.getElementById('imprimirTicket')?.addEventListener('click', () => window.print());
+
+    anularBtn.addEventListener('click', () => {
+      if (!ventaActual) return;
+      anularSub.textContent = `${ventaActual.numero} · ${money(ventaActual.total)}`;
+      motivoAnulacion.value = '';
+      abrirModal('anularModal');
+      window.setTimeout(() => motivoAnulacion.focus(), 80);
+    });
+
+    confirmarBtn.addEventListener('click', async () => {
+      if (!ventaActual) return;
+      confirmarBtn.disabled = true;
+      try {
+        const venta = await api<Venta>(`/ventas/${ventaActual.id}/anular`, {
+          method: 'POST',
+          body: JSON.stringify({ motivo: motivoAnulacion.value.trim() || null }),
+        });
+        cerrarModal('anularModal');
+        renderDetalle(venta);
+        toast(`Venta ${venta.numero} anulada`, 'ok');
+        await cargar();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        confirmarBtn.disabled = false;
+      }
+    });
+
+    inicializarModales();
+    void cargar();
+  </script>
+</AppLayout>

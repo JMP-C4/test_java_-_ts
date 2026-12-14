@@ -1,0 +1,90 @@
+# Branch policy: validates the branch name, the PR target and the number of commits.
+#
+# Installation in your repository:
+#   1. Copy this file to  .github/workflows/branch-policy.yml
+#   2. Copy scripts/check-branch.sh to  .github/scripts/check-branch.sh
+#   3. In Settings → Rules, mark the "Branch policy" check as required
+#      for main and develop.
+#
+# Result according to the script's exit code:
+#   0 → passes
+#   1 → fails (invalid name, invalid target, or wip/fixup!/squash! commits)
+#   2 → more than 5 commits: passes only if the PR filled in the
+#       "Commit justification" section (the **Reason:** field with content)
+#
+# The script also warns (without failing) about PRs over 400 lines and fails if the
+# diff includes sensitive files (.env, keys) or known credentials.
+#
+# Traceability: on feature/*, bugfix/* and hotfix/* branches the PR title or description
+# must link an issue (Closes #123) or a ticket (PROJ-123).
+# To make it optional, remove the "Traceability" step.
+
+name: Branch policy
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Branch policy
+    runs-on: ubuntu-latest
+    # Dependency bots use their own branch names
+    if: >-
+      !startsWith(github.head_ref, 'dependabot/') &&
+      !startsWith(github.head_ref, 'renovate/')
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Validate branch and commits
+        env:
+          # Passed as environment variables (not interpolated into the script)
+          # to prevent command injection from branch names or the PR body.
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set +e
+          bash .github/scripts/check-branch.sh "$HEAD_REF" --head HEAD --target "$BASE_REF"
+          code=$?
+          set -e
+
+          if [ "$code" -eq 2 ]; then
+            if printf '%s' "$PR_BODY" | tr -d '\r' | grep -qE '^\*\*Reason:\*\*[[:space:]]*[^[:space:]]+'; then
+              echo "More than 5 commits, but the PR includes the justification. OK."
+              exit 0
+            fi
+            echo "::error::There are more than 5 commits. Reduce them with an interactive rebase or fill in the 'Commit justification' section (Reason field) in the PR description."
+            exit 1
+          fi
+
+          exit "$code"
+
+      - name: Traceability (linked issue or ticket)
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          case "$HEAD_REF" in
+            feature/*|bugfix/*|hotfix/*) ;;
+            *) echo "Traceability is optional for this branch."; exit 0 ;;
+          esac
+
+          # HTML comments from the template are ignored
+          text=$(printf '%s\n%s' "$PR_TITLE" "$PR_BODY" | perl -0pe 's/<!--.*?-->//gs')
+
+          if grep -qiE '(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)[[:space:]:]+#[0-9]+' <<<"$text" \
+             || grep -qE '\b[A-Z][A-Z0-9]+-[0-9]+\b' <<<"$text"; then
+            echo "Issue or ticket linked. OK."
+          else
+            echo "::error::Link an issue or ticket in the PR title or description (e.g. 'Closes #123' or 'PROJ-123')."
+            exit 1
+          fi

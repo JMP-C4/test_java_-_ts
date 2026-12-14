@@ -1,0 +1,27 @@
+# Copy to .github/ISSUE_TEMPLATE/feature.yml
+name: Feature
+description: Propose a new feature or an improvement
+title: "feat: "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or need
+      description: What should be achieved, and for whom.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How it would be solved. If it is large, suggest how to split it into small PRs.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      placeholder: |
+        - [ ] ...
+        - [ ] ...

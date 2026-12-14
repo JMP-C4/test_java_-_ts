@@ -1,0 +1,271 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Dashboard" subtitle="El pulso de tu negocio, hoy" active="dashboard">
+  <div class="page">
+    <div class="alert alert-warn" id="cajaAlerta" hidden>
+      <Icon name="alert" size={16} />
+      <span><strong>La caja está cerrada.</strong> Ábrela antes de registrar ventas.</span>
+      <a class="alert-link" href="/caja">Abrir caja</a>
+    </div>
+
+    <section class="kpi-grid" aria-label="Indicadores del negocio">
+      <article class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Ventas hoy</span>
+          <span class="kpi-icon"><Icon name="receipt" size={15} /></span>
+        </div>
+        <div class="kpi-value" id="ventasHoy">—</div>
+        <div class="kpi-foot" id="ticketPromedio">Ticket promedio —</div>
+      </article>
+
+      <article class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Ingresos hoy</span>
+          <span class="kpi-icon"><Icon name="banknote" size={15} /></span>
+        </div>
+        <div class="kpi-value money" id="totalHoy">—</div>
+        <div class="kpi-foot" id="ingresosMes">Mes —</div>
+      </article>
+
+      <article class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Ventas del mes</span>
+          <span class="kpi-icon"><Icon name="trendUp" size={15} /></span>
+        </div>
+        <div class="kpi-value" id="ventasMes">—</div>
+        <div class="kpi-foot" id="totalMes">Ingresos —</div>
+      </article>
+
+      <article class="kpi">
+        <div class="kpi-top">
+          <span class="kpi-label">Stock bajo</span>
+          <span class="kpi-icon"><Icon name="alert" size={15} /></span>
+        </div>
+        <div class="kpi-value" id="bajoStock">—</div>
+        <div class="kpi-foot" id="productosActivos">de — productos activos</div>
+      </article>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Últimos 7 días</h2>
+            <p class="card-sub">Ventas completadas por día</p>
+          </div>
+          <span class="badge badge-muted" id="chartTotal">—</span>
+        </div>
+        <div class="card-body">
+          <div class="chart" id="chart"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Más vendidos</h2>
+            <p class="card-sub">Últimos 30 días por unidades</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/ventas">
+            Ver ventas <Icon name="arrowRight" size={13} />
+          </a>
+        </div>
+        <div class="card-body">
+          <div class="rank-list" id="topProductos">
+            <div class="empty-state"><span class="spinner"></span></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Stock bajo</h2>
+            <p class="card-sub">Productos en o por debajo del mínimo</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/inventario">
+            Inventario <Icon name="arrowRight" size={13} />
+          </a>
+        </div>
+        <div class="card-body">
+          <div class="stock-list" id="stockBajo">
+            <div class="empty-state"><span class="spinner"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Accesos rápidos</h2>
+            <p class="card-sub">Lo que más se usa en el mostrador</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="quick-grid">
+            <a class="quick-link" href="/pos">
+              <span class="quick-icon"><Icon name="pos" size={16} /></span>
+              <span>
+                <span class="quick-title">Nueva venta</span>
+                <span class="quick-text">Cobra y descuenta stock al instante.</span>
+              </span>
+            </a>
+            <a class="quick-link" href="/productos">
+              <span class="quick-icon"><Icon name="box" size={16} /></span>
+              <span>
+                <span class="quick-title">Catálogo</span>
+                <span class="quick-text">Precios, códigos y categorías.</span>
+              </span>
+            </a>
+            <a class="quick-link" href="/inventario">
+              <span class="quick-icon"><Icon name="package" size={16} /></span>
+              <span>
+                <span class="quick-title">Movimiento</span>
+                <span class="quick-text">Registra entradas, salidas o ajustes.</span>
+              </span>
+            </a>
+            <a class="quick-link" href="/caja">
+              <span class="quick-icon"><Icon name="wallet" size={16} /></span>
+              <span>
+                <span class="quick-title">Caja</span>
+                <span class="quick-text">Abre, cierra y cuadra el turno.</span>
+              </span>
+            </a>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    import type { Caja, Dashboard } from '../lib/types';
+    import { api, mensajeError } from '../lib/api';
+    import { compact, diaSemana, money, num } from '../lib/format';
+    import { escapeHtml } from '../lib/dom';
+    import { toast } from '../lib/toast';
+
+    function texto(id: string, valor: string): void {
+      const el = document.getElementById(id);
+      if (el) el.textContent = valor;
+    }
+
+    function renderChart(dias: Dashboard['ultimos7Dias']): void {
+      const chart = document.getElementById('chart');
+      if (!chart) return;
+      const max = Math.max(...dias.map((d) => Number(d.total)), 1);
+      chart.innerHTML = dias
+        .map((dia, index) => {
+          const total = Number(dia.total);
+          const altura = total > 0 ? Math.max((total / max) * 100, 7) : 0;
+          const esHoy = index === dias.length - 1;
+          return `
+            <div class="chart-col${esHoy ? ' today' : ''}" title="${escapeHtml(dia.fecha)} · ${escapeHtml(money(total))}">
+              <span class="chart-value">${total > 0 ? escapeHtml(compact(total)) : ''}</span>
+              <div class="chart-track">
+                <div class="chart-fill" style="height:${altura}%"></div>
+              </div>
+              <span class="chart-label">${escapeHtml(diaSemana(dia.fecha))}</span>
+            </div>`;
+        })
+        .join('');
+    }
+
+    function renderTop(top: Dashboard['topProductos']): void {
+      const host = document.getElementById('topProductos');
+      if (!host) return;
+      if (top.length === 0) {
+        host.innerHTML = `
+          <div class="empty-state">
+            <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>
+            <div class="empty-title">Aún no hay ventas este mes</div>
+            <div class="empty-text">Cuando cobres, aquí verás los productos que más rotan.</div>
+          </div>`;
+        return;
+      }
+      host.innerHTML = top
+        .map(
+          (item, index) => `
+          <div class="rank-item">
+            <span class="rank-index">${String(index + 1).padStart(2, '0')}</span>
+            <div class="rank-meta">
+              <div class="rank-name">${escapeHtml(item.nombre)}</div>
+              <div class="rank-sub">${escapeHtml(num(item.cantidad))} unidades</div>
+            </div>
+            <span class="rank-value">${escapeHtml(money(item.total))}</span>
+          </div>`,
+        )
+        .join('');
+    }
+
+    function renderStock(stock: Dashboard['stockBajo']): void {
+      const host = document.getElementById('stockBajo');
+      if (!host) return;
+      if (stock.length === 0) {
+        host.innerHTML = `
+          <div class="empty-state">
+            <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg></span>
+            <div class="empty-title">Inventario saludable</div>
+            <div class="empty-text">Ningún producto está por debajo de su stock mínimo.</div>
+          </div>`;
+        return;
+      }
+      host.innerHTML = stock
+        .map(
+          (item) => `
+          <div class="stock-item">
+            <span class="stock-dot${item.stock > 0 ? ' warn' : ''}"></span>
+            <div class="stock-meta">
+              <div class="stock-name">${escapeHtml(item.nombre)}</div>
+              <div class="rank-sub">mínimo ${item.stockMinimo}</div>
+            </div>
+            <span class="stock-count ${item.stock === 0 ? 'badge badge-danger' : 'badge badge-warn'}">
+              ${item.stock === 0 ? 'Agotado' : `${item.stock} uds`}
+            </span>
+          </div>`,
+        )
+        .join('');
+    }
+
+    async function cargar(): Promise<void> {
+      try {
+        const [data, caja] = await Promise.all([
+          api<Dashboard>('/dashboard'),
+          api<Caja | undefined>('/caja/actual'),
+        ]);
+
+        texto('ventasHoy', num(data.ventasHoy));
+        texto('totalHoy', money(data.totalHoy));
+        texto('ventasMes', num(data.ventasMes));
+        texto('bajoStock', num(data.productosBajoStock));
+        texto('productosActivos', `de ${num(data.productosActivos)} productos activos`);
+        texto('totalMes', `Ingresos ${money(data.totalMes)}`);
+        texto('ingresosMes', `Mes ${money(data.totalMes)}`);
+        texto(
+          'ticketPromedio',
+          data.ventasHoy > 0
+            ? `Ticket promedio ${money(data.totalHoy / data.ventasHoy)}`
+            : 'Sin ventas registradas hoy',
+        );
+
+        const totalSemana = data.ultimos7Dias.reduce((acc, dia) => acc + Number(dia.total), 0);
+        texto('chartTotal', money(totalSemana));
+
+        renderChart(data.ultimos7Dias);
+        renderTop(data.topProductos);
+        renderStock(data.stockBajo);
+
+        const alerta = document.getElementById('cajaAlerta');
+        if (alerta) alerta.hidden = Boolean(caja);
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    void cargar();
+  </script>
+</AppLayout>

@@ -4,9 +4,30 @@ Punto de venta con control de inventario. La lógica de negocio vive en **Java /
 
 ```
 pos-inventario/
-├── backend/            API REST (Spring Boot 4, Java 21, MySQL)
-├── frontend/           Interfaz (Astro 7 + TS, tema "Mostrador")
-├── docker-compose.yml  MySQL 8.4 en el puerto 3307
+├── .githooks/                  Hooks locales (commit-msg, pre-commit, pre-push, verify.sh)
+├── .github/                    Workflows, plantillas de PR/issues y check-branch.sh
+├── backend/                    API REST (Spring Boot 4.1.2, Java 21, MySQL / H2)
+│   └── src/
+│       ├── main/java/com/pos/inventario/
+│       │   ├── config/         Seguridad (SecurityConfig) y datos iniciales (DataSeeder)
+│       │   ├── controller/     Endpoints REST (/auth, /caja, /categorias, /dashboard, /inventario, /productos, /usuarios, /ventas)
+│       │   ├── dto/            Records de entrada/salida y validaciones Bean Validation
+│       │   ├── entity/         Entidades JPA y enums (Venta, Producto, CajaSesion, MovimientoInventario, Usuario, Categoria)
+│       │   ├── exception/      Manejo global de errores (ApiException, GlobalExceptionHandler)
+│       │   ├── repository/     Repositorios Spring Data JPA
+│       │   ├── security/       JWT (JwtService, JwtAuthenticationFilter) y UserDetailsService
+│       │   └── service/        Lógica de negocio transaccional
+│       ├── main/resources/     application.properties
+│       └── test/               Tests de integración con H2 (PosInventarioApplicationTests, VentaYCajaServiceTests)
+├── frontend/                   Interfaz estática (Astro 7 + TypeScript, tema "Mostrador")
+│   └── src/
+│       ├── components/         Brand.astro, Icon.astro
+│       ├── layouts/            AppLayout.astro
+│       ├── lib/                api.ts, csv.ts, dom.ts, format.ts, modal.ts, permissions.ts, toast.ts, types.ts
+│       ├── pages/              index, pos, ventas, inventario, productos, categorias, caja, usuarios, login
+│       └── styles/             global.css
+├── docker-compose.yml          MySQL 8.4 en el puerto 3307
+├── AGENTS.md                   Reglas de flujo Git para agentes
 └── README.md
 ```
 

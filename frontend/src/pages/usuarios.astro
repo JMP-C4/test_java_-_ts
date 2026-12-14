@@ -1,0 +1,312 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Usuarios" subtitle="Cuentas, roles y acceso al mostrador" active="usuarios">
+  <div class="page">
+    <div class="alert alert-danger" id="sinPermiso" hidden>
+      <Icon name="lock" size={16} />
+      <span><strong>Acceso restringido.</strong> Solo un administrador puede gestionar usuarios.</span>
+    </div>
+
+    <div id="contenido" hidden>
+      <div class="page-actions">
+        <div class="toolbar">
+          <div class="search-box">
+            <Icon name="search" size={16} />
+            <input
+              class="input"
+              id="buscar"
+              type="search"
+              placeholder="Buscar por nombre o usuario…"
+              autocomplete="off"
+            />
+          </div>
+          <select class="select" id="filtroRol" aria-label="Filtrar por rol">
+            <option value="">Todos los roles</option>
+            <option value="ADMIN">Administradores</option>
+            <option value="CAJERO">Cajeros</option>
+          </select>
+        </div>
+        <button class="btn btn-primary" id="nuevoUsuario" type="button">
+          <Icon name="plus" size={15} /> Nuevo usuario
+        </button>
+      </div>
+
+      <section class="card">
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Nombre de acceso</th>
+                <th>Rol</th>
+                <th>Estado</th>
+                <th>Creado</th>
+                <th class="actions"></th>
+              </tr>
+            </thead>
+            <tbody id="tabla">
+              <tr class="loading-row"><td colspan="6">Cargando usuarios…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="modal" id="usuarioModal" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="usuarioModalTitle">Nuevo usuario</h2>
+          <p class="modal-sub" id="usuarioModalSub">Crea una cuenta para el mostrador.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+
+      <form id="usuarioForm">
+        <div class="modal-body">
+          <div class="form-grid">
+            <div class="field">
+              <label class="label" for="username">Usuario</label>
+              <input class="input" id="username" maxlength="50" required autocomplete="off" />
+              <span class="hint" id="usernameHint">Sin espacios. Ej: maria.</span>
+            </div>
+            <div class="field">
+              <label class="label" for="rol">Rol</label>
+              <select class="select" id="rol" required>
+                <option value="CAJERO">Cajero</option>
+                <option value="ADMIN">Administrador</option>
+              </select>
+            </div>
+            <div class="field span-2">
+              <label class="label" for="nombre">Nombre completo</label>
+              <input class="input" id="nombre" maxlength="120" required autocomplete="off" />
+            </div>
+            <div class="field span-2">
+              <label class="label" for="password" id="passwordLabel">Contraseña</label>
+              <input class="input" id="password" type="password" minlength="6" maxlength="100" autocomplete="new-password" />
+              <span class="hint" id="passwordHint">Mínimo 6 caracteres.</span>
+            </div>
+          </div>
+          <label class="check" id="activoCheck" style="margin-top: 14px;" hidden>
+            <input type="checkbox" id="activo" checked /> Usuario activo
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" type="button" data-close-modal>Cancelar</button>
+          <button class="btn btn-primary" type="submit" id="guardarUsuario">
+            <Icon name="check" size={15} /> Guardar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    import type { Rol, Usuario } from '../lib/types';
+    import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { escapeHtml } from '../lib/dom';
+    import { fechaCorta, iniciales } from '../lib/format';
+    import { abrirModal, cerrarModal, inicializarModales } from '../lib/modal';
+    import { toast } from '../lib/toast';
+
+    const sesion = requerirSesion();
+    const contenido = document.getElementById('contenido') as HTMLDivElement;
+    const sinPermiso = document.getElementById('sinPermiso') as HTMLDivElement;
+
+    if (sesion.rol !== 'ADMIN') {
+      sinPermiso.hidden = false;
+    } else {
+      contenido.hidden = false;
+
+      let usuarios: Usuario[] = [];
+      let editando: Usuario | null = null;
+
+      const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
+      const buscar = document.getElementById('buscar') as HTMLInputElement;
+      const filtroRol = document.getElementById('filtroRol') as HTMLSelectElement;
+      const form = document.getElementById('usuarioForm') as HTMLFormElement;
+      const modalTitle = document.getElementById('usuarioModalTitle') as HTMLElement;
+      const modalSub = document.getElementById('usuarioModalSub') as HTMLElement;
+      const username = document.getElementById('username') as HTMLInputElement;
+      const usernameHint = document.getElementById('usernameHint') as HTMLElement;
+      const nombre = document.getElementById('nombre') as HTMLInputElement;
+      const rol = document.getElementById('rol') as HTMLSelectElement;
+      const password = document.getElementById('password') as HTMLInputElement;
+      const passwordLabel = document.getElementById('passwordLabel') as HTMLElement;
+      const passwordHint = document.getElementById('passwordHint') as HTMLElement;
+      const activoCheck = document.getElementById('activoCheck') as HTMLLabelElement;
+      const activo = document.getElementById('activo') as HTMLInputElement;
+      const guardarBtn = document.getElementById('guardarUsuario') as HTMLButtonElement;
+
+      function renderTabla(): void {
+        const termino = buscar.value.trim().toLowerCase();
+        const rolFiltro = filtroRol.value as Rol | '';
+        const filtrados = usuarios.filter((usuario) => {
+          const coincideTexto =
+            termino === '' ||
+            usuario.nombre.toLowerCase().includes(termino) ||
+            usuario.username.toLowerCase().includes(termino);
+          const coincideRol = rolFiltro === '' || usuario.rol === rolFiltro;
+          return coincideTexto && coincideRol;
+        });
+
+        if (filtrados.length === 0) {
+          tabla.innerHTML = `
+            <tr>
+              <td colspan="6" class="table-empty">
+                <div class="empty-state">
+                  <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                  <div class="empty-title">Sin usuarios</div>
+                  <div class="empty-text">Crea la primera cuenta para el equipo.</div>
+                </div>
+              </td>
+            </tr>`;
+          return;
+        }
+
+        tabla.innerHTML = filtrados
+          .map((usuario) => {
+            const propio = usuario.id === sesion.id;
+            return `
+              <tr>
+                <td>
+                  <div class="table-product">
+                    <span class="product-thumb">${escapeHtml(iniciales(usuario.nombre) || '?')}</span>
+                    <div>
+                      <div class="cell-title">${escapeHtml(usuario.nombre)}${propio ? ' <span class="badge badge-muted">Tú</span>' : ''}</div>
+                      <div class="cell-sub">#${usuario.id}</div>
+                    </div>
+                  </div>
+                </td>
+                <td class="mono">${escapeHtml(usuario.username)}</td>
+                <td>
+                  <span class="badge ${usuario.rol === 'ADMIN' ? 'badge-role' : 'badge-info'} role-badge">
+                    ${usuario.rol === 'ADMIN' ? 'Administrador' : 'Cajero'}
+                  </span>
+                </td>
+                <td>
+                  <span class="badge ${usuario.activo ? 'badge-ok' : 'badge-danger'}">
+                    ${usuario.activo ? 'Activo' : 'Inactivo'}
+                  </span>
+                </td>
+                <td class="nowrap muted">${escapeHtml(fechaCorta(usuario.createdAt))}</td>
+                <td class="actions">
+                  <button class="btn-icon" type="button" data-editar="${usuario.id}" title="Editar">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+                  </button>
+                </td>
+              </tr>`;
+          })
+          .join('');
+      }
+
+      function abrirNuevo(): void {
+        editando = null;
+        form.reset();
+        username.value = '';
+        username.disabled = false;
+        usernameHint.textContent = 'Sin espacios. Ej: maria.';
+        nombre.value = '';
+        rol.value = 'CAJERO';
+        password.value = '';
+        password.required = true;
+        passwordLabel.textContent = 'Contraseña';
+        passwordHint.textContent = 'Mínimo 6 caracteres.';
+        activoCheck.hidden = true;
+        activo.checked = true;
+        modalTitle.textContent = 'Nuevo usuario';
+        modalSub.textContent = 'Crea una cuenta para el mostrador.';
+        abrirModal('usuarioModal');
+        window.setTimeout(() => username.focus(), 80);
+      }
+
+      function abrirEdicion(usuario: Usuario): void {
+        editando = usuario;
+        username.value = usuario.username;
+        username.disabled = true;
+        usernameHint.textContent = 'El nombre de acceso no se puede cambiar.';
+        nombre.value = usuario.nombre;
+        rol.value = usuario.rol;
+        password.value = '';
+        password.required = false;
+        passwordLabel.textContent = 'Nueva contraseña';
+        passwordHint.textContent = 'Déjala en blanco para conservar la actual.';
+        activoCheck.hidden = false;
+        activo.checked = usuario.activo;
+        modalTitle.textContent = 'Editar usuario';
+        modalSub.textContent =
+          usuario.id === sesion.id
+            ? 'Estás editando tu propia cuenta: no puedes desactivarte ni quitarte el rol de administrador.'
+            : `@${usuario.username}`;
+        abrirModal('usuarioModal');
+        window.setTimeout(() => nombre.focus(), 80);
+      }
+
+      async function cargar(): Promise<void> {
+        try {
+          usuarios = await api<Usuario[]>('/usuarios');
+          renderTabla();
+        } catch (error) {
+          toast(mensajeError(error), 'error');
+        }
+      }
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        guardarBtn.disabled = true;
+
+        try {
+          if (editando) {
+            await api<Usuario>(`/usuarios/${editando.id}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                nombre: nombre.value.trim(),
+                rol: rol.value,
+                activo: activo.checked,
+                password: password.value ? password.value : null,
+              }),
+            });
+            toast('Usuario actualizado', 'ok');
+          } else {
+            await api<Usuario>('/usuarios', {
+              method: 'POST',
+              body: JSON.stringify({
+                username: username.value.trim(),
+                password: password.value,
+                nombre: nombre.value.trim(),
+                rol: rol.value,
+              }),
+            });
+            toast('Usuario creado', 'ok');
+          }
+          cerrarModal('usuarioModal');
+          await cargar();
+        } catch (error) {
+          toast(mensajeError(error), 'error');
+        } finally {
+          guardarBtn.disabled = false;
+        }
+      });
+
+      tabla.addEventListener('click', (event) => {
+        const boton = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-editar]');
+        if (!boton) return;
+        const usuario = usuarios.find((u) => u.id === Number(boton.dataset.editar));
+        if (usuario) abrirEdicion(usuario);
+      });
+
+      document.getElementById('nuevoUsuario')?.addEventListener('click', abrirNuevo);
+      buscar.addEventListener('input', renderTabla);
+      filtroRol.addEventListener('change', renderTabla);
+
+      inicializarModales();
+      void cargar();
+    }
+  </script>
+</AppLayout>

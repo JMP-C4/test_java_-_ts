@@ -1,0 +1,23 @@
+---
+interface Props {
+  compact?: boolean;
+  href?: string;
+}
+
+const { compact = false, href = '/' } = Astro.props;
+---
+
+<a class:list={['brand', { 'brand-compact': compact }]} href={href} aria-label="Mostrador, inicio">
+  <span class="brand-mark" aria-hidden="true">
+    <svg viewBox="0 0 32 32" fill="none">
+      <path d="M8 5h16v19l-3-2-2.5 2L16 22l-2.5 2L11 22l-3 2V5Z" fill="currentColor"></path>
+      <path d="M12 10h8M12 14h8M12 18h5" stroke="#0b0f12" stroke-width="2" stroke-linecap="round"></path>
+    </svg>
+  </span>
+  {!compact && (
+    <span class="brand-text">
+      <strong>MOSTRADOR</strong>
+      <small>POS · INVENTARIO</small>
+    </span>
+  )}
+</a>

@@ -1,0 +1,255 @@
+---
+import AppLayout from '../layouts/AppLayout.astro';
+import Icon from '../components/Icon.astro';
+---
+
+<AppLayout title="Categorías" subtitle="Organiza el catálogo por familias" active="categorias">
+  <div class="page">
+    <div class="page-actions">
+      <div class="toolbar">
+        <div class="search-box">
+          <Icon name="search" size={16} />
+          <input
+            class="input"
+            id="buscar"
+            type="search"
+            placeholder="Buscar categoría…"
+            autocomplete="off"
+          />
+        </div>
+      </div>
+      <button class="btn btn-primary" id="nuevaCategoria" type="button" data-admin>
+        <Icon name="plus" size={15} /> Nueva categoría
+      </button>
+    </div>
+
+    <section class="card">
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>Categoría</th>
+              <th>Descripción</th>
+              <th>Estado</th>
+              <th class="actions" data-admin></th>
+            </tr>
+          </thead>
+          <tbody id="tabla">
+            <tr class="loading-row"><td colspan="4">Cargando categorías…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal" id="categoriaModal" aria-hidden="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="modal-title" id="categoriaModalTitle">Nueva categoría</h2>
+          <p class="modal-sub">Agrupa productos para encontrarlos más rápido.</p>
+        </div>
+        <button class="modal-close" type="button" data-close-modal aria-label="Cerrar">
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+
+      <form id="categoriaForm">
+        <div class="modal-body">
+          <div class="field">
+            <label class="label" for="nombre">Nombre</label>
+            <input class="input" id="nombre" maxlength="80" required autocomplete="off" />
+          </div>
+          <div class="field" style="margin-top: 14px;">
+            <label class="label" for="descripcion">Descripción</label>
+            <textarea class="textarea" id="descripcion" maxlength="255"></textarea>
+          </div>
+          <label class="check" style="margin-top: 14px;">
+            <input type="checkbox" id="activo" checked /> Categoría activa
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" type="button" data-close-modal>Cancelar</button>
+          <button class="btn btn-primary" type="submit" id="guardarCategoria">
+            <Icon name="check" size={15} /> Guardar
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    import type { Categoria } from '../lib/types';
+    import { api, mensajeError, requerirSesion } from '../lib/api';
+    import { escapeHtml } from '../lib/dom';
+    import { abrirModal, cerrarModal, inicializarModales } from '../lib/modal';
+    import { aplicarPermisos, esAdmin } from '../lib/permissions';
+    import { toast } from '../lib/toast';
+
+    const usuario = requerirSesion();
+    aplicarPermisos(usuario);
+
+    let categorias: Categoria[] = [];
+    let editando: Categoria | null = null;
+
+    const tabla = document.getElementById('tabla') as HTMLTableSectionElement;
+    const buscar = document.getElementById('buscar') as HTMLInputElement;
+    const form = document.getElementById('categoriaForm') as HTMLFormElement;
+    const modalTitle = document.getElementById('categoriaModalTitle') as HTMLElement;
+    const nombre = document.getElementById('nombre') as HTMLInputElement;
+    const descripcion = document.getElementById('descripcion') as HTMLTextAreaElement;
+    const activo = document.getElementById('activo') as HTMLInputElement;
+    const guardarBtn = document.getElementById('guardarCategoria') as HTMLButtonElement;
+
+    function renderTabla(): void {
+      const termino = buscar.value.trim().toLowerCase();
+      const filtradas = categorias.filter(
+        (cat) =>
+          termino === '' ||
+          cat.nombre.toLowerCase().includes(termino) ||
+          (cat.descripcion ?? '').toLowerCase().includes(termino),
+      );
+
+      if (filtradas.length === 0) {
+        tabla.innerHTML = `
+          <tr>
+            <td colspan="4" class="table-empty">
+              <div class="empty-state">
+                <span class="empty-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>
+                <div class="empty-title">No hay categorías</div>
+                <div class="empty-text">Crea la primera para organizar tu catálogo.</div>
+              </div>
+            </td>
+          </tr>`;
+        return;
+      }
+
+      const admin = esAdmin(usuario);
+      tabla.innerHTML = filtradas
+        .map(
+          (cat) => `
+          <tr>
+            <td>
+              <div class="table-product">
+                <span class="product-thumb cat">${escapeHtml(cat.nombre.charAt(0).toUpperCase())}</span>
+                <div class="cell-title">${escapeHtml(cat.nombre)}</div>
+              </div>
+            </td>
+            <td class="muted">${escapeHtml(cat.descripcion ?? '—')}</td>
+            <td><span class="badge ${cat.activo ? 'badge-ok' : 'badge-muted'}">${cat.activo ? 'Activa' : 'Inactiva'}</span></td>
+            ${
+              admin
+                ? `<td class="actions">
+                    <button class="btn-icon" type="button" data-editar="${cat.id}" title="Editar">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+                    </button>
+                    <button class="btn-icon ${cat.activo ? 'danger' : ''}" type="button" data-toggle="${cat.id}" title="${cat.activo ? 'Desactivar' : 'Activar'}">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/><path d="M12 2v6"/></svg>
+                    </button>
+                  </td>`
+                : ''
+            }
+          </tr>`,
+        )
+        .join('');
+    }
+
+    function abrirNueva(): void {
+      editando = null;
+      form.reset();
+      nombre.value = '';
+      descripcion.value = '';
+      activo.checked = true;
+      modalTitle.textContent = 'Nueva categoría';
+      abrirModal('categoriaModal');
+      window.setTimeout(() => nombre.focus(), 80);
+    }
+
+    function abrirEdicion(cat: Categoria): void {
+      editando = cat;
+      nombre.value = cat.nombre;
+      descripcion.value = cat.descripcion ?? '';
+      activo.checked = cat.activo;
+      modalTitle.textContent = 'Editar categoría';
+      abrirModal('categoriaModal');
+    }
+
+    async function cargar(): Promise<void> {
+      try {
+        categorias = await api<Categoria[]>('/categorias');
+        renderTabla();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      }
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      guardarBtn.disabled = true;
+
+      const body = {
+        nombre: nombre.value.trim(),
+        descripcion: descripcion.value.trim() || null,
+        activo: activo.checked,
+      };
+
+      try {
+        if (editando) {
+          await api<Categoria>(`/categorias/${editando.id}`, {
+            method: 'PUT',
+            body: JSON.stringify(body),
+          });
+          toast('Categoría actualizada', 'ok');
+        } else {
+          await api<Categoria>('/categorias', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          });
+          toast('Categoría creada', 'ok');
+        }
+        cerrarModal('categoriaModal');
+        await cargar();
+      } catch (error) {
+        toast(mensajeError(error), 'error');
+      } finally {
+        guardarBtn.disabled = false;
+      }
+    });
+
+    tabla.addEventListener('click', async (event) => {
+      const target = event.target as HTMLElement;
+      const editar = target.closest<HTMLButtonElement>('[data-editar]');
+      if (editar) {
+        const cat = categorias.find((c) => c.id === Number(editar.dataset.editar));
+        if (cat) abrirEdicion(cat);
+        return;
+      }
+
+      const toggle = target.closest<HTMLButtonElement>('[data-toggle]');
+      if (toggle) {
+        const cat = categorias.find((c) => c.id === Number(toggle.dataset.toggle));
+        if (!cat) return;
+        try {
+          await api<Categoria>(`/categorias/${cat.id}`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              nombre: cat.nombre,
+              descripcion: cat.descripcion,
+              activo: !cat.activo,
+            }),
+          });
+          toast(cat.activo ? 'Categoría desactivada' : 'Categoría activada', 'ok');
+          await cargar();
+        } catch (error) {
+          toast(mensajeError(error), 'error');
+        }
+      }
+    });
+
+    document.getElementById('nuevaCategoria')?.addEventListener('click', abrirNueva);
+    buscar.addEventListener('input', renderTabla);
+
+    inicializarModales();
+    void cargar();
+  </script>
+</AppLayout>
